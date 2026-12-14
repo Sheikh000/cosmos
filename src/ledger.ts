@@ -1,0 +1,181 @@
+import { requireNativeModule } from 'expo';
+
+export type Classification = 'expense' | 'income' | 'lent' | 'owed' | 'transfer';
+export type Direction = 'debit' | 'credit';
+
+export interface Payment {
+  amountPaise: number;
+  direction: Direction;
+  status: 'posted' | 'pending' | 'failed';
+  kind: 'payment' | 'refund' | 'reversal' | 'obligation' | 'repayment';
+  time: number;
+  timeBasis: 'payment' | 'date' | 'received';
+  merchant: string | null;
+  bank: string | null;
+  account: string | null;
+  reference: string | null;
+}
+
+export interface Entry extends Payment {
+  shares: { name: string; paise: number }[];
+  splitPaise: number;
+  id: number;
+  classification: Classification;
+  customTypeId: number | null;
+  categoryId: number | null;
+  purpose: string;
+  notes: string;
+  tags: string;
+  review: boolean;
+  reversed: boolean;
+  personName: string | null;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  color: string;
+  icon: string;
+}
+
+export interface TransactionType {
+  id: number;
+  name: string;
+  classification: Classification;
+}
+
+export interface EntryDetails {
+  classification: Classification;
+  customTypeId: number | null;
+  categoryId: number | null;
+  purpose: string;
+  notes: string;
+  tags: string;
+  remember: boolean;
+}
+
+export interface ManualEntry {
+  shares?: { name: string; amount: string }[];
+  amount: string;
+  direction: Direction;
+  merchant: string;
+  date: string;
+  details: EntryDetails;
+}
+
+export interface PersonBalance {
+  name: string;
+  receivable: number;
+  payable: number;
+  entries: Entry[];
+}
+
+export interface RepaymentDraft {
+  entryId: number | null;
+  name: string;
+  amount: string;
+  date: string;
+  direction: Direction;
+  notes: string;
+}
+
+export interface Snapshot {
+  entries: Entry[];
+  categories: Category[];
+  types: TransactionType[];
+  people: PersonBalance[];
+  patterns: { anchor: string; enabled: boolean }[];
+}
+
+export interface Coverage {
+  smsBuild: boolean;
+  read: boolean;
+  receive: boolean;
+}
+
+export interface Scan {
+  token: string;
+  checked: number;
+  newCount: number;
+  matched: number;
+  unparsed: number;
+}
+
+export interface CsvPreview {
+  token: string;
+  added: number;
+  duplicates: number;
+  invalid: number;
+  inferred: number;
+}
+
+interface LedgerModule {
+  addListener(name: 'onLedgerChange', listener: () => void): { remove(): void };
+  snapshot(month: string): Promise<Snapshot>;
+  monthEntries(month: string): Promise<Entry[]>;
+  coverage(): Promise<Coverage>;
+  previewPaste(text: string): Promise<Payment | null>;
+  canLearn(text: string): Promise<boolean>;
+  savePaste(text: string, amount: string, direction: Direction, merchant: string, date: string, status: Payment['status'], learn: boolean): Promise<number>;
+  addFriend(name: string): Promise<string>;
+  editEntry(id: number, draft: ManualEntry): Promise<string>;
+  deleteEntry(id: number): Promise<string>;
+  saveRepayment(draft: RepaymentDraft): Promise<string>;
+  unmarkRepayment(id: number): Promise<string>;
+  undo(token: string): Promise<void>;
+  exportCsv(): Promise<number | null>;
+  previewCsv(): Promise<CsvPreview | null>;
+  importCsv(token: string): Promise<{ added: number; duplicates: number }>;
+  saveManual(draft: ManualEntry): Promise<number>;
+  saveType(name: string, classification: Classification): Promise<number>;
+  saveCategory(id: number, name: string, color: string, icon: string): Promise<void>;
+  deleteCategory(id: number): Promise<void>;
+  setPattern(anchor: string, enabled: boolean): Promise<void>;
+  previewMonth(month: string): Promise<Scan>;
+  importMonth(token: string): Promise<number>;
+}
+
+export const ledger = requireNativeModule<LedgerModule>('UpiCapture');
+export const classifications: Record<Classification, string> = {
+  expense: 'Expense',
+  income: 'Income',
+  lent: 'Money I lent',
+  owed: 'Money I owe',
+  transfer: 'Transfer',
+};
+
+const zone = 'Asia/Kolkata';
+
+const ledgerDate = new Intl.DateTimeFormat('en-GB', {
+  timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function dateKey(millis: number): string {
+  const values = ledgerDate.formatToParts(millis);
+  const part = (name: string) => values.find(value => value.type === name)?.value;
+  return [part('year'), part('month'), part('day')].join('-');
+}
+
+export function monthLabel(month: string): string {
+  return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(month + '-01T00:00:00Z'));
+}
+
+export function moveMonth(month: string, offset: number): string {
+  const date = new Date(month + '-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.toISOString().slice(0, 7);
+}
+
+const money = new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
+export function formatMoney(paise: number): string {
+  return money.format(paise / 100);
+}
+
+export function countsAsSpending(entry: Entry): boolean {
+  return entry.direction === 'debit' && entry.classification === 'expense' && entry.kind === 'payment' &&
+    entry.status === 'posted' && !entry.reversed && !entry.review;
+}

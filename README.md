@@ -1,0 +1,53 @@
+# Cosmos
+
+Cosmos is an Android-only UPI expense ledger. All parsing, rules, and records are stored and processed on the device. The two build modes use separate Android package IDs and separate databases.
+
+## Build for a phone
+
+Use Node.js, Java 17, Android SDK 36, and the Android NDK requested by Expo's generated project.
+
+```sh
+npm ci
+COSMOS_SMS=1 npm run prebuild:android -- --clean
+cd android
+COSMOS_SMS=1 NODE_ENV=production ./gradlew :app:assembleRelease
+```
+
+The APK is generated at `android/app/build/outputs/apk/release/app-release.apk`. Expo's default release configuration uses a development signing key. Use it for private testing. Configure your own release signing before distributing to others outside the test group.
+
+To build the manual entry and paste version, run the same commands without `COSMOS_SMS=1`. Regenerate with `--clean` when switching modes. Release APKs bundle JavaScript and work without Metro or an internet connection.
+
+## Develop over USB
+
+Enable USB debugging on the phone, unlock it, and accept the computer's debugging prompt. `adb devices -l` should list the phone as `device`. Then run from the project root:
+
+```sh
+COSMOS_SMS=1 npm run prebuild:android
+yarn android
+```
+
+Select your phone when Expo prompts. The debug build runs the native SMS module and loads JavaScript from Metro. If Metro is already running locally, run `adb reverse tcp:8081 tcp:8081` and open **Cosmos SMS** on the phone. Keep Metro running during development. JavaScript edits reload through Metro, and Kotlin or manifest changes require a rebuild. A development session uses the USB connection for Metro. The release APK continues to bundle JavaScript and declares no internet permission.
+
+If Linux detects the phone over USB but ADB lists no device, restart the SDK's ADB server with `adb kill-server` followed by `ADB_LIBUSB=1 adb start-server`, then check `adb devices -l` again.
+
+## Test on-device
+
+1. Install the SMS build on your Android 12+ phone. In Settings, enable live capture. The installer and phone must allow Android's restricted SMS permissions.
+2. Send a small UPI payment, open Home, and check the amount, date, payee, and reference. Try one payment when Cosmos is in the background.
+3. Select the corresponding month and choose **Sync this month**. Grant SMS history access, review the scan, and apply it. Check the same month a second time to verify that replay does not add a duplicate.
+4. Use **Add** to record a transaction with a payee, amount, category, and optional notes. Use **Record debt** in People to log an amount owed separately from spending. **Custom type** creates a reusable label with an existing accounting treatment. Turn on **Remember payee category** to save a rule for future matching payments.
+5. Test a missed alert with **Add → Read message**. Correct the fields if needed. Eligible new formats can be remembered. A month scan can try the saved format on past messages.
+
+## People, edits, and CSV
+
+Open **People → Add friend** to save someone before recording a payment. On a new or completed expense, choose **Split expense**, then add each participant. Choose equal shares or enter a custom amount per friend. Equal splits distribute any remaining paise starting with your share. The transaction keeps the full bank amount, spending totals include your share, and People shows how much each friend owes. Use **Add loan** when someone owes you or **Record debt** when you owe them. On a person's page, **They paid me** and **I paid them** record full or partial repayments. A completed bank transaction can also be marked as a repayment from its details.
+
+Open a transaction to read its payment details and shares. Choose **Edit details** to change its amount, date, name, or tags, or to delete it. The latest edit or deletion can be undone from the temporary confirmation above the bottom navigation. Deleted entries are omitted from the ledger and CSV, and SMS re-scans remember which alerts were already seen.
+
+Home shows expenses for the selected month and all outstanding amounts to collect or pay. Tap **People balances** to see the amounts by person.
+
+Use **Settings → Ledger files** to export all months or to import a Cosmos CSV through Android's local file picker. Import previews new entries, duplicates, and unreadable rows before applying changes. It adds entries without replacing the existing ledger and includes loans, repayments, categories, and notes. For an edited CSV, keep the original column headings and ISO dates (YYYY-MM-DD). Older Cosmos CSVs with Date, Amount INR and Direction remain importable, including one-friend splits. CSV covers transaction history. Friends with no transactions, learned formats and payee rules are stored only in the app. To retain all app data, install updates over the same variant signed with the same key. Uninstalling or clearing app storage erases the local ledger.
+
+## Checks
+
+Run `npm run typecheck` for the React Native UI. The Kotlin smoke fixture in `tests/ParserSmoke.kt` can be compiled alongside `UpiParser.kt` and run on the JVM. It covers synthetic bank variants, failed alerts, reversals, and nonpayment messages. Test captures on the actual phone before relying on any bank's coverage.

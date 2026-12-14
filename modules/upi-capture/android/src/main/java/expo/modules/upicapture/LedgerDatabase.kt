@@ -1,0 +1,259 @@
+package expo.modules.upicapture
+
+import android.content.Context
+import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Entity(
+  tableName = "transactions",
+  indices = [Index(value = ["time"]), Index(value = ["reference", "direction", "kind"]), Index(value = ["portableId"], unique = true)],
+  foreignKeys = [
+    ForeignKey(entity = Category::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.SET_NULL),
+    ForeignKey(entity = TransactionType::class, parentColumns = ["id"], childColumns = ["customTypeId"], onDelete = ForeignKey.SET_NULL),
+  ],
+)
+internal data class Entry(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val amountPaise: Long,
+  val direction: String,
+  val status: String,
+  val kind: String,
+  val time: Long,
+  val timeBasis: String,
+  val merchant: String?,
+  val merchantKey: String?,
+  val bank: String?,
+  val account: String?,
+  val reference: String?,
+  val classification: String,
+  @ColumnInfo(index = true) val customTypeId: Long? = null,
+  @ColumnInfo(index = true) val categoryId: Long? = null,
+  val purpose: String = "",
+  val notes: String = "",
+  val tags: String = "",
+  val review: Boolean = false,
+  val relatedId: Long? = null,
+  val reversed: Boolean = false,
+  val editedAmount: Long? = null,
+  val editedDirection: String? = null,
+  val editedTime: Long? = null,
+  val editedMerchant: String? = null,
+  val personName: String? = null,
+  @ColumnInfo(defaultValue = "0") val repayment: Boolean = false,
+  @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
+  @ColumnInfo(defaultValue = "0") val revision: Long = 0,
+  val groupShares: String? = null,
+  val splitFriend: String? = null,
+  @ColumnInfo(defaultValue = "0") val splitPaise: Long = 0,
+  val portableId: String? = java.util.UUID.randomUUID().toString(),
+) {
+  val visibleDirection: String get() = editedDirection ?: direction
+  val visibleAmount: Long get() = editedAmount ?: amountPaise
+  val visibleTime: Long get() = editedTime ?: time
+  val visibleMerchant: String? get() = (editedMerchant ?: merchant)?.ifBlank { null }
+  val visibleKind: String get() = if (repayment) "repayment" else kind
+  val visibleTimeBasis: String get() = if (editedTime != null) "date" else timeBasis
+
+  fun asMap() = mapOf(
+    "id" to id, "amountPaise" to visibleAmount, "direction" to visibleDirection,
+    "status" to status, "kind" to visibleKind, "time" to visibleTime, "timeBasis" to visibleTimeBasis,
+    "merchant" to visibleMerchant, "bank" to bank, "account" to account, "reference" to reference,
+    "personName" to personName, "shares" to shares().map { mapOf("name" to it.name, "paise" to it.paise) }, "splitPaise" to splitPaise,
+    "classification" to classification, "customTypeId" to customTypeId, "categoryId" to categoryId, "purpose" to purpose,
+    "notes" to notes, "tags" to tags, "review" to review, "reversed" to reversed,
+  )
+}
+
+@Entity(tableName = "categories")
+internal data class Category(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
+  val color: String,
+  @ColumnInfo(defaultValue = "'shape-outline'") val icon: String = "shape-outline",
+)
+
+@Entity(tableName = "transaction_types", indices = [Index(value = ["name"], unique = true)])
+internal data class TransactionType(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
+  val classification: String,
+)
+
+@Entity(
+  tableName = "rules",
+  primaryKeys = ["merchantKey", "direction"],
+  foreignKeys = [ForeignKey(entity = Category::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.CASCADE)],
+)
+internal data class CategoryRule(val merchantKey: String, val direction: String, @ColumnInfo(index = true) val categoryId: Long)
+
+@Entity(tableName = "source_events")
+internal data class SourceEvent(@PrimaryKey val key: String, val entryId: Long)
+
+@Entity(tableName = "parsing_patterns")
+internal data class Pattern(
+  @PrimaryKey val anchor: String,
+  val direction: String,
+  val enabled: Boolean = true,
+)
+
+@Entity(tableName = "friends")
+internal data class Friend(@PrimaryKey val key: String, val name: String)
+
+@Dao
+internal interface LedgerDao {
+  @Query("""
+    SELECT * FROM transactions WHERE deleted = 0
+      AND ((editedTime IS NULL AND time >= :start AND time < :end) OR (editedTime >= :start AND editedTime < :end))
+    ORDER BY coalesce(editedTime, time) DESC, id DESC
+  """)
+  fun entries(start: Long, end: Long): List<Entry>
+
+  @Query("SELECT * FROM transactions WHERE deleted = 0 ORDER BY coalesce(editedTime, time) DESC, id DESC")
+  fun exportEntries(): List<Entry>
+
+  @Query("SELECT * FROM transactions")
+  fun importIndex(): List<Entry>
+
+  @Query("SELECT * FROM source_events WHERE `key` LIKE 'csv:%'")
+  fun csvSources(): List<SourceEvent>
+
+  @Query("""
+    SELECT * FROM transactions WHERE deleted = 0 AND status = 'posted' AND reversed = 0 AND review = 0
+      AND (splitPaise > 0 OR repayment = 1 OR classification IN ('lent', 'owed'))
+    ORDER BY coalesce(editedTime, time) DESC, id DESC
+  """)
+  fun balanceEntries(): List<Entry>
+
+  @Query("SELECT * FROM transactions WHERE id = :id")
+  fun entry(id: Long): Entry?
+
+  @Query("SELECT * FROM transactions WHERE reference = :reference AND direction = :direction AND kind = :kind AND amountPaise = :amount")
+  fun byReference(reference: String, direction: String, kind: String, amount: Long): List<Entry>
+
+  @Query("SELECT * FROM transactions WHERE reference = :reference AND direction = 'debit' AND kind = 'payment' AND status = 'posted' AND amountPaise = :amount")
+  fun originalDebits(reference: String, amount: Long): List<Entry>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertFriend(friend: Friend): Long
+  @Query("SELECT * FROM friends") fun friends(): List<Friend>
+
+  @Insert fun insert(entry: Entry): Long
+  @Update fun update(entry: Entry)
+  @Query("SELECT entryId FROM source_events WHERE `key` = :key") fun source(key: String): Long?
+  @Insert fun insertSource(event: SourceEvent)
+
+  @Query("SELECT * FROM categories ORDER BY id") fun categories(): List<Category>
+  @Query("SELECT id FROM categories WHERE name = :name COLLATE NOCASE AND id != :except LIMIT 1")
+  fun categoryWithName(name: String, except: Long): Long?
+  @Insert fun insertCategory(category: Category): Long
+  @Update fun updateCategory(category: Category)
+  @Query("DELETE FROM categories WHERE id = :id") fun deleteCategory(id: Long)
+
+  @Query("SELECT * FROM transaction_types ORDER BY name")
+  fun types(): List<TransactionType>
+
+  @Query("SELECT * FROM transaction_types WHERE id = :id")
+  fun type(id: Long): TransactionType?
+
+  @Query("SELECT id FROM transaction_types WHERE name = :name LIMIT 1")
+  fun typeWithName(name: String): Long?
+
+  @Insert fun insertType(type: TransactionType): Long
+
+  @Query("SELECT categoryId FROM rules WHERE merchantKey = :key AND direction = :direction")
+  fun rule(key: String, direction: String): Long?
+  @Upsert fun putRule(rule: CategoryRule)
+  @Query("DELETE FROM rules WHERE merchantKey = :key AND direction = :direction")
+  fun deleteRule(key: String, direction: String)
+
+  @Query("SELECT * FROM parsing_patterns ORDER BY anchor") fun patterns(): List<Pattern>
+  @Upsert fun putPattern(pattern: Pattern)
+  @Query("UPDATE parsing_patterns SET enabled = :enabled WHERE anchor = :anchor")
+  fun setPattern(anchor: String, enabled: Boolean)
+}
+
+@Database(
+  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class],
+  version = 6,
+  exportSchema = false,
+)
+internal abstract class LedgerDatabase : RoomDatabase() {
+  abstract fun ledger(): LedgerDao
+
+  companion object {
+    private val migrationTo2 = object : Migration(1, 2) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'shape-outline'")
+        defaultCategories.forEach { category ->
+          db.execSQL("UPDATE categories SET icon = ? WHERE name = ? COLLATE NOCASE", arrayOf(category.icon, category.name))
+        }
+        db.execSQL("""
+          CREATE TABLE transaction_types (
+            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            name TEXT COLLATE NOCASE NOT NULL,
+            classification TEXT NOT NULL
+          )
+        """.trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX index_transaction_types_name ON transaction_types (name)")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN customTypeId INTEGER REFERENCES transaction_types(id) ON DELETE SET NULL")
+        db.execSQL("CREATE INDEX index_transactions_customTypeId ON transactions (customTypeId)")
+      }
+    }
+
+    private val migrationTo3 = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN editedAmount INTEGER")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN editedDirection TEXT")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN editedTime INTEGER")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN editedMerchant TEXT")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN personName TEXT")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN repayment INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+      }
+    }
+
+    private val migrationTo4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN portableId TEXT")
+        db.execSQL("UPDATE transactions SET portableId = lower(hex(randomblob(16)))")
+        db.execSQL("CREATE UNIQUE INDEX index_transactions_portableId ON transactions (portableId)")
+      }
+    }
+
+    private val migrationTo5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN splitFriend TEXT")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN splitPaise INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE friends (`key` TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
+      }
+    }
+
+    private val migrationTo6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN groupShares TEXT")
+      }
+    }
+
+    @Volatile private var instance: LedgerDatabase? = null
+
+    fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
+      instance ?: Room.databaseBuilder(
+        context.applicationContext, LedgerDatabase::class.java, "cosmos.db",
+      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6).build().also { instance = it }
+    }
+  }
+}
+
+
+internal val defaultCategories = listOf(
+  Category(name = "Food", color = "#D98358", icon = "silverware-fork-knife"),
+  Category(name = "Transport", color = "#5279AE", icon = "train-car"),
+  Category(name = "Groceries", color = "#648660", icon = "basket-outline"),
+  Category(name = "Bills", color = "#A27A49", icon = "receipt-text-outline"),
+  Category(name = "Shopping", color = "#A06684", icon = "shopping-outline"),
+  Category(name = "Health", color = "#548D83", icon = "heart-pulse"),
+  Category(name = "Entertainment", color = "#806EB0", icon = "movie-open-outline"),
+  Category(name = "Rent", color = "#967B65", icon = "home-outline"),
+  Category(name = "Other", color = "#74847B", icon = "dots-horizontal"),
+)

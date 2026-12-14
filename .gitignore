@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+android/
+!modules/upi-capture/android/
+!modules/upi-capture/android/**
+**/build/
+**/.gradle/
+dist/
+*.apk
+*.aab
+*.jks
+*.keystore

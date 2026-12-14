@@ -1,0 +1,37 @@
+package expo.modules.upicapture
+
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+
+class EntryDetails : Record {
+  @Field var classification: String = "expense"
+  @Field var customTypeId: Long? = null
+  @Field var categoryId: Long? = null
+  @Field var purpose: String = ""
+  @Field var notes: String = ""
+  @Field var tags: String = ""
+  @Field var remember: Boolean = false
+}
+
+class ShareDraft : Record {
+  @Field var name: String = ""
+  @Field var amount: String = ""
+}
+
+class ManualEntry : Record {
+  @Field var shares: List<ShareDraft> = emptyList()
+  @Field var amount: String = ""
+  @Field var merchant: String = ""
+  @Field var date: String = ""
+  @Field var direction: String = "debit"
+  @Field var details: EntryDetails = EntryDetails()
+}
+
+class RepaymentDraft : Record {
+  @Field var entryId: Long? = null
+  @Field var name: String = ""
+  @Field var amount: String = ""
+  @Field var date: String = ""
+  @Field var direction: String = "credit"
+  @Field var notes: String = ""
+}
