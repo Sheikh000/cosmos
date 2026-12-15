@@ -10,8 +10,11 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   classifications, countsAsSpending, dateKey, formatMoney, ledger, monthLabel,
-  type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type PersonBalance, type Scan, type Snapshot,
+  type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type Scan, type Snapshot,
 } from './ledger';
+import { People, PersonDetails } from './People';
+import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
+import { keyOf } from './spending';
 import { Activity } from './Activity';
 import { defaults, paymentType, type Filters } from './activityFilters';
 import { TransactionSummary } from './TransactionSummary';
@@ -40,6 +43,7 @@ const emptyDetails: EntryDetails = {
 };
 
 const emptySnapshot: Snapshot = { entries: [], categories: [], types: [], people: [], patterns: [] };
+const amountPattern = /^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?$/;
 const swatches = ['#D98358', '#5279AE', '#648660', '#A27A49', '#A06684', '#548D83', '#806EB0', '#74847B'];
 
 export default function App() {
@@ -68,12 +72,13 @@ export default function App() {
   const [navHeight, setNavHeight] = useState(70);
   const [picker, setPicker] = useState<'type' | 'category' | null>(null);
   const [friendName, setFriendName] = useState('');
-  const [participants, setParticipants] = useState<{ id: number; name: string; amount: string }[]>([]);
+  const [participants, setParticipants] = useState<Participant[]>([]);
   const [equalSplit, setEqualSplit] = useState(true);
   const splitStart = useRef<{ origin: 'manual' | 'details' | 'summary'; participants: typeof participants; equal: boolean } | null>(null);
-  const nextParticipant = useRef(0);
+  const [reviewSplit, setReviewSplit] = useState(false);
   const splitting = participants.length > 0;
   const [personName, setPersonName] = useState('');
+  const repaymentStart = useRef({ amount: '', date: '', name: '', notes: '' });
   const [repaymentName, setRepaymentName] = useState('');
   const [repaymentEntry, setRepaymentEntry] = useState<Entry>();
   const [repaymentNotes, setRepaymentNotes] = useState('');
@@ -155,7 +160,7 @@ export default function App() {
       shown.remove();
       if (focusTimer.current) clearTimeout(focusTimer.current);
     };
-  }, [sheet, revealFocusedField]);
+  }, [sheet, reviewSplit, revealFocusedField]);
 
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
@@ -191,13 +196,13 @@ export default function App() {
     ]);
   }
 
-  function openManual(classification: Classification = 'expense', name = '') {
+  function openManual(classification: 'expense' | 'lent' | 'owed' = 'expense', name = '') {
     initialDraft.current = { name, date: dateKey(Date.now()), type: classification };
     setExtraFields(false);
     setParticipants([]);
     setEqualSplit(true);
     setAmount('');
-    setDirection(classification === 'income' ? 'credit' : 'debit');
+    setDirection('debit');
     setMerchant(name);
     setDate(dateKey(Date.now()));
     setDetails({ ...emptyDetails, classification });
@@ -248,7 +253,7 @@ export default function App() {
 
   function validateAmountAndDate() {
     const trimmedAmount = amount.trim();
-    if (!/^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?$/.test(trimmedAmount) || Number(trimmedAmount.replaceAll(',', '')) <= 0) {
+    if (!amountPattern.test(trimmedAmount) || Number(trimmedAmount.replaceAll(',', '')) <= 0) {
       Alert.alert('Check the amount', 'Enter a positive rupee amount with up to two decimal places.');
       return null;
     }
@@ -324,12 +329,18 @@ export default function App() {
   }
 
   function openRepayment(entry?: Entry, name = '', flow: Direction = 'credit') {
+    const initial = {
+      name: entry?.kind === 'repayment' ? entry.personName ?? entry.merchant ?? '' : name,
+      amount: entry ? String(entry.amountPaise / 100) : '',
+      date: dateKey(entry?.time ?? Date.now()), notes: entry?.notes ?? '',
+    };
+    repaymentStart.current = initial;
     setRepaymentEntry(entry);
-    setRepaymentName(entry?.personName ?? name);
+    setRepaymentName(initial.name);
     setDirection(entry?.direction ?? flow);
-    setAmount(entry ? String(entry.amountPaise / 100) : '');
-    setDate(dateKey(entry?.time ?? Date.now()));
-    setRepaymentNotes(entry?.notes ?? '');
+    setAmount(initial.amount);
+    setDate(initial.date);
+    setRepaymentNotes(initial.notes);
     setSheet('repayment');
   }
 
@@ -339,9 +350,9 @@ export default function App() {
       return;
     }
     setExtraFields(Boolean(entry.purpose || entry.tags || entry.notes));
-    const saved = entry.shares.map(share => ({ id: ++nextParticipant.current, name: share.name, amount: String(share.paise / 100) }));
+    const saved = entry.shares.map(share => ({ name: share.name, amount: String(share.paise / 100) }));
     setParticipants(saved);
-    setEqualSplit(false);
+    setEqualSplit(!saved.length);
     setSelectedEntry(entry);
     setAmount(String(entry.amountPaise / 100));
     setDate(dateKey(entry.time));
@@ -355,7 +366,7 @@ export default function App() {
     setAddingType(false);
     if (destination === 'split') {
       splitStart.current = { origin: 'summary', participants: saved, equal: false };
-      if (!saved.length) { setEqualSplit(true); addParticipant(); }
+      setReviewSplit(false);
     }
     setSheet(destination);
   }
@@ -378,7 +389,7 @@ export default function App() {
       ...values, entryId: repaymentEntry?.id ?? null, name: repaymentName, direction, notes: repaymentNotes,
     });
     closeSheet();
-    showNotice('Repayment recorded.', token);
+    showNotice(repaymentEntry?.kind === 'repayment' ? 'Repayment updated.' : 'Repayment recorded.', token);
     await refresh();
   }
 
@@ -395,7 +406,20 @@ export default function App() {
   const people = data.people ?? [];
   const lentBalance = people.reduce((total, item) => total + Math.max(0, item.receivable), 0);
   const owedBalance = people.reduce((total, item) => total + Math.max(0, item.payable), 0);
-  const person = people.find(item => item.name === personName);
+  const person = people.find(item => keyOf(item.name) === keyOf(personName));
+  const selectedPerson = sheet === 'repayment' && repaymentName
+    ? people.find(item => keyOf(item.name) === keyOf(repaymentName)) : undefined;
+  const linkedPayment = repaymentEntry && repaymentEntry.kind !== 'repayment';
+  const appliedBefore = repaymentEntry?.kind === 'repayment' &&
+    keyOf(repaymentStart.current.name) === keyOf(repaymentName) ? repaymentEntry.amountPaise : 0;
+  const available = selectedPerson
+    ? (direction === 'credit' ? selectedPerson.receivable : selectedPerson.payable) + appliedBefore : 0;
+  const repaymentPaise = sheet === 'repayment' ? Math.round(Number(amount.replaceAll(',', '')) * 100) : 0;
+  const repaymentError = sheet !== 'repayment' || !amount.trim() ? '' :
+    !amountPattern.test(amount.trim()) || !Number.isSafeInteger(repaymentPaise) || repaymentPaise <= 0
+    ? 'Enter a positive amount with up to two decimal places.' : selectedPerson && repaymentPaise > available
+      ? 'The repayment exceeds the outstanding balance.' : '';
+
   const currentEntry = selectedEntry && (entries.find(item => item.id === selectedEntry.id)
     ?? people.flatMap(item => item.entries).find(item => item.id === selectedEntry.id)
     ?? selectedEntry);
@@ -582,18 +606,6 @@ export default function App() {
     );
   }
 
-  function balanceLines(item: PersonBalance) {
-    return (
-      <View>
-        {item.receivable > 0 && <Text style={styles.body}>They owe you {formatMoney(item.receivable)}</Text>}
-        {item.payable > 0 && <Text style={styles.body}>You owe {formatMoney(item.payable)}</Text>}
-        {item.receivable < 0 && <Text style={styles.body}>They overpaid {formatMoney(-item.receivable)}</Text>}
-        {item.payable < 0 && <Text style={styles.body}>You overpaid {formatMoney(-item.payable)}</Text>}
-        {item.receivable === 0 && item.payable === 0 && <Text style={styles.small}>{item.entries.length ? 'Settled up' : 'No shared activity yet'}</Text>}
-      </View>
-    );
-  }
-
   const iconChoices = categoryIcons.filter(([label, icon]) => (label + ' ' + icon).toLowerCase().includes(iconQuery.trim().toLowerCase()));
 
   const billPaise = Math.round(Number(amount.replaceAll(',', '')) * 100);
@@ -609,36 +621,72 @@ export default function App() {
   const splitError = tooMuch ? (myShare < 0
     ? `Reduce the friends’ shares by at least ${formatMoney(1 - myShare)} to leave a share for yourself.`
     : 'Leave at least ₹0.01 for yourself.') : '';
-  const duplicateFriends = new Set(shares.map(s => s.name.normalize('NFKC').replace(/\s+/g, ' ').toLowerCase())).size !== shares.length;
+  const duplicateFriends = new Set(shares.map(s => keyOf(s.name))).size !== shares.length;
   const invalidShares = shares.some(s => !s.name || !/^\d+(?:\.\d{1,2})?$/.test(s.amount) || Number(s.amount) <= 0);
 
+  const validSplit = !invalidShares && !duplicateFriends && !tooMuch;
+
   function validatedShares() {
-    if (invalidShares || duplicateFriends || tooMuch) {
+    if (!validSplit) {
       Alert.alert('Check the split', splitError || (duplicateFriends ? 'Choose each friend once.' : 'Give each friend a name and a positive share.'));
       return null;
     }
     return shares;
   }
 
-  function addParticipant() {
-    const id = ++nextParticipant.current;
-    setParticipants(list => [...list, { id, name: '', amount: '' }]);
+  function applySplit() {
+    if (!validatedShares()) return;
+    if (splitStart.current?.origin === 'summary' && currentEntry) {
+      void run(() => saveEdit(currentEntry));
+    } else {
+      Keyboard.dismiss();
+      setSheet(splitStart.current?.origin ?? 'details');
+    }
   }
 
   function splitButton(origin: 'manual' | 'details') {
-    return button(splitting ? 'Edit split' : 'Split expense', () => {
-      if (!(billPaise > 0)) { Alert.alert('Enter the payment amount first'); return; }
+    const open = () => {
+      if (!validateAmountAndDate()) return;
       splitStart.current = { origin, participants, equal: equalSplit };
-      if (!splitting) { setEqualSplit(true); addParticipant(); }
+      setReviewSplit(false);
+      if (!splitting) setEqualSplit(true);
       Keyboard.dismiss();
       setSheet('split');
-    }, false, busy, 'account-multiple-outline');
+    };
+    return <>
+      {button(splitting ? 'Edit split' : 'Split with friends', open, false, busy, 'account-multiple-outline')}
+      {splitting && (validSplit && Number.isSafeInteger(myShare) && myShare > 0 ?
+        <Text style={styles.small}>Your expense {formatMoney(myShare)} · To receive {formatMoney(billPaise - myShare)}</Text> :
+        <Text style={styles.error}>Check the total and each person’s share before saving.</Text>)}
+    </>;
   }
 
   function goBack() {
     if (picker) { setPicker(null); return; }
-    if (sheet === 'manual' || sheet === 'paste') { confirmDiscard(closeSheet); return; }
+    if (sheet === 'manual' || sheet === 'paste') {
+      confirmDiscard(() => {
+        if (sheet === 'manual' && initialDraft.current.name && person) { Keyboard.dismiss(); setSheet('person'); }
+        else closeSheet();
+      });
+      return;
+    }
+    if (sheet === 'repayment') {
+      const initial = repaymentStart.current;
+      const leave = () => {
+        Keyboard.dismiss();
+        if (repaymentEntry) setSheet('summary');
+        else if (person) setSheet('person');
+        else closeSheet();
+      };
+      if (amount !== initial.amount || date !== initial.date || repaymentName !== initial.name || repaymentNotes !== initial.notes) {
+        Alert.alert('Discard repayment changes?', 'Your changes have not been saved.', [
+          { text: 'Keep editing', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: leave },
+        ]);
+      } else leave();
+      return;
+    }
     if (sheet === 'split' && splitStart.current) {
+      if (reviewSplit) { Keyboard.dismiss(); setReviewSplit(false); return; }
       const initial = splitStart.current;
       setParticipants(initial.participants);
       setEqualSplit(initial.equal);
@@ -653,33 +701,19 @@ export default function App() {
   }
 
   function splitEditor() {
-    return <View style={styles.panel}>
-      <View style={styles.split}><Text style={styles.rowTitle}>{merchant || 'Payment total'}</Text>
-        <Text style={styles.amount}>{formatMoney(billPaise)}</Text></View>
-      <View style={styles.wrap}>
-        {chip('Equally', equalSplit, () => setEqualSplit(true))}
-        {chip('Custom amounts', !equalSplit, () => {
-          if (equalSplit) setParticipants(participants.map((p, i) => ({ ...p, amount: shares[i].amount })));
-          setEqualSplit(false);
-        })}
+    return <>
+      <View style={styles.split}>
+        <Text style={styles.small}>{reviewSplit ? '2 of 2' : '1 of 2'} · {merchant || 'Payment'}</Text>
+        <Text style={styles.amount}>{formatMoney(billPaise)}</Text>
       </View>
-      {participants.map((p, i) => {
-        const change = (values: Partial<typeof p>) => setParticipants(list => list.map(row => row.id === p.id ? { ...row, ...values } : row));
-        const choices = people.filter(item => item.name.toLowerCase().includes(p.name.trim().toLowerCase()) &&
-          !participants.some(row => row.name.trim().toLowerCase() === item.name.toLowerCase())).slice(0, 5);
-        return <View key={p.id} style={styles.shareCard}>
-          <View style={styles.split}>
-            <Text style={styles.rowTitle}>Friend {i + 1}</Text>
-            {button('', () => setParticipants(list => list.filter(row => row.id !== p.id)), false, false, 'close', 'Remove friend ' + (i + 1))}
-          </View>
-          {field('Name', p.name, name => change({ name }), { placeholder: 'Choose or enter a name' })}
-          {!!choices.length && <View style={styles.wrap}>{choices.map(item => chip(item.name, false, () => change({ name: item.name })))}</View>}
-          {equalSplit ? <Text style={styles.body}>Their share · {formatMoney(Number(shares[i].amount) * 100 || 0)}</Text>
-            : field('Their share (₹)', p.amount, amount => change({ amount }), { numeric: true })}
-        </View>;
-      })}
-      {button('Add another friend', addParticipant, false, false, 'account-plus-outline')}
-    </View>;
+      {reviewSplit ? <ReviewShares equal={equalSplit} shares={shares} total={billPaise} mine={myShare}
+        valid={validSplit} onFocus={revealFocusedField} setEqual={value => {
+          if (!value && equalSplit && participants.every(row => !row.amount)) setParticipants(shares);
+          setEqualSplit(value);
+        }} changeAmount={(index, value) => setParticipants(list =>
+          list.map((row, i) => i === index ? { ...row, amount: value } : row))} /> :
+        <ChoosePeople people={people} participants={participants} onChange={setParticipants} onFocus={revealFocusedField} />}
+    </>;
   }
 
   function sheetBody(): ReactNode {
@@ -697,6 +731,25 @@ export default function App() {
         await refresh();
       }); }, true, busy || !friendName.trim(), 'account-plus-outline')}
     </>;
+    if (sheet === 'manual' && (initialDraft.current.type === 'lent' || initialDraft.current.type === 'owed')) {
+      const lending = details.classification === 'lent';
+      const matches = people.filter(item => keyOf(item.name).includes(keyOf(merchant)) && keyOf(item.name) !== keyOf(merchant));
+      return <>
+        <Text style={styles.body}>{lending ? 'This increases what you will receive.' : 'This increases what you owe.'} Your spending stays the same.</Text>
+        <Text style={styles.rowTitle}>Amount (₹)</Text>
+        <TextInput accessibilityLabel="Amount in rupees" autoFocus keyboardType="decimal-pad" style={[styles.input, styles.balanceAmount]}
+          placeholder="0" placeholderTextColor={colors.muted} value={amount} onChangeText={setAmount} onFocus={revealFocusedField} />
+        {field(lending ? 'Lent to' : 'I owe', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); },
+          { placeholder: 'Choose or enter a name' })}
+        {(!initialDraft.current.name || merchant !== initialDraft.current.name) && matches.length > 0 && <View style={styles.wrap}>
+          {matches.slice(0, 5).map(item => chip(item.name, false, () => { setMerchant(item.name); setDetails({ ...details, remember: false }); }))}
+        </View>}
+        {dateField()}
+        {extraFields && selectField('Category', findCategory(details.categoryId)?.name ?? 'Uncategorized',
+          categoryIcon(findCategory(details.categoryId)?.icon), () => openPicker('category'))}
+        {detailFields(lending && !!merchant.trim())}
+      </>;
+    }
     if (sheet === 'manual') return (
       <>
         <QuickEntry month={month} entries={entries} categories={data.categories} friends={people.map(item => item.name)}
@@ -767,44 +820,43 @@ export default function App() {
       </>
     );
     if (sheet === 'person') return person && (
-      <>
-        <View style={[styles.hero, styles.split]}>{balanceLines(person)}</View>
-        <View style={styles.wrap}>
-          {person.receivable > 0 && button('They paid me', () => openRepayment(undefined, person.name, 'credit'), true, false, 'arrow-bottom-left')}
-          {person.payable > 0 && button('I paid them', () => openRepayment(undefined, person.name, 'debit'), true, false, 'arrow-top-right')}
-          {button('Add loan', () => openManual('lent', person.name), false, false, 'plus')}
-          {button('Record debt', () => openManual('owed', person.name), false, false, 'plus')}
-        </View>
-        <Text style={styles.heading}>Activity</Text>
-        {rows(person.entries)}
-      </>
+      <PersonDetails person={person} record={openManual} open={openSummary}
+        repay={flow => openRepayment(undefined, person.name, flow)} />
     );
     if (sheet === 'repayment') {
-      const matching = people.filter(item => item.name === repaymentName ||
-        (direction === 'credit' ? item.receivable > 0 : item.payable > 0));
-      const selected = people.find(item => item.name === repaymentName);
-      const existingAmount = repaymentEntry?.kind === 'repayment' && repaymentEntry.personName === repaymentName
-        ? repaymentEntry.amountPaise : 0;
-      const available = selected && (direction === 'credit' ? selected.receivable : selected.payable) + existingAmount;
-      const markExisting = repaymentEntry && repaymentEntry.kind !== 'repayment';
+      const matching = people.filter(item => {
+        const balance = direction === 'credit' ? item.receivable : item.payable;
+        return item === selectedPerson || (linkedPayment ? balance >= repaymentEntry.amountPaise : balance > 0);
+      });
       return (
         <>
-          <Text style={styles.rowTitle}>{direction === 'credit' ? 'They paid me' : 'I paid them'}</Text>
-          <Text style={styles.body}>Record money already paid back to reduce the outstanding balance.</Text>
-          <View style={styles.wrap}>
-            {matching.map(item => chip(item.name, item.name === repaymentName,
-              () => setRepaymentName(item.name), item.name, 'account-outline'))}
+          <View style={styles.panel}>
+            <Text style={styles.rowTitle}>{direction === 'credit' ? 'Repayment received from' : 'Paid back to'}</Text>
+            {!repaymentEntry && selectedPerson ? <Text style={styles.heading}>{selectedPerson.name}</Text> :
+              <View style={styles.wrap}>
+                {matching.map(item => chip(item.name, item === selectedPerson,
+                  () => setRepaymentName(item.name), item.name, 'account-outline'))}
+              </View>}
+            {!matching.length && <Text style={styles.body}>No eligible balance for this payment.</Text>}
+            {selectedPerson && <View style={styles.split}>
+              <Text style={styles.small}>Before this repayment</Text>
+              <Text style={styles.balanceAmount}>{formatMoney(available)}</Text>
+            </View>}
           </View>
-          {!matching.length && <Text style={styles.body}>No one has an outstanding balance in this direction.</Text>}
-          {available !== undefined && <Text style={styles.small}>Outstanding · {formatMoney(Math.max(available, 0))}</Text>}
-          {markExisting ? <Text style={styles.heroAmount}>{formatMoney(repaymentEntry.amountPaise)}</Text> : <>
-            {field('Amount (₹)', amount, setAmount, { numeric: true })}
-            {available !== undefined && available > 0 &&
-              button('Use full balance', () => setAmount(String(available / 100)), false, false, 'check-all')}
+          {linkedPayment ? <Text style={styles.heroAmount}>{formatMoney(repaymentEntry.amountPaise)}</Text> : <>
+            <View style={styles.split}>
+              <Text style={styles.rowTitle}>Amount (₹)</Text>
+              {available > 0 && <Pressable accessibilityRole="button" style={styles.iconButton}
+                onPress={() => { setAmount(String(available / 100)); Keyboard.dismiss(); }}>
+                <Text style={[styles.buttonText, styles.accent]}>Use full balance</Text>
+              </Pressable>}
+            </View>
+            <TextInput accessibilityLabel="Repayment amount in rupees" placeholder="0" placeholderTextColor={colors.muted}
+              style={[styles.input, styles.balanceAmount]} keyboardType="decimal-pad" value={amount}
+              onChangeText={setAmount} onFocus={revealFocusedField} selectTextOnFocus />
             {dateField()}
           </>}
-          {field('Notes', repaymentNotes, setRepaymentNotes, { multiline: true })}
-          {button('Save repayment', () => { void run(saveRepayment); }, true, busy || !repaymentName || !amount.trim(), 'check')}
+          {field('Notes (optional)', repaymentNotes, setRepaymentNotes, { multiline: true })}
           {repaymentEntry?.kind === 'repayment' && <>
             {button('Remove repayment link', () => { void run(async () => {
               const token = await ledger.unmarkRepayment(repaymentEntry.id);
@@ -958,8 +1010,10 @@ export default function App() {
     </BottomSheet>;
   }
 
-  const sheetTitle = sheet === 'summary' ? 'Transaction details' : sheet === 'split' ? 'Split expense' : sheet === 'friend' ? 'Add friend' : sheet === 'manual' ? 'Add transaction' : sheet === 'paste' ? 'Paste payment message' :
-    sheet === 'details' ? 'Edit transaction' : sheet === 'person' ? personName : sheet === 'repayment' ? 'Record repayment' : sheet === 'categories' ? 'Categories' :
+  const showBack = sheet === 'split' || sheet === 'details' || sheet === 'repayment' ||
+    (sheet === 'summary' && summaryFromPerson.current) || (sheet === 'manual' && !!initialDraft.current.name);
+  const sheetTitle = sheet === 'summary' ? 'Transaction details' : sheet === 'split' ? (reviewSplit ? 'Review shares' : 'Choose people') : sheet === 'friend' ? 'Add friend' : sheet === 'manual' ? (initialDraft.current.type === 'expense' ? 'Add transaction' : classifications[initialDraft.current.type]) : sheet === 'paste' ? 'Paste payment message' :
+    sheet === 'details' ? 'Edit transaction' : sheet === 'person' ? personName : sheet === 'repayment' ? (linkedPayment ? 'Link repayment' : repaymentEntry ? 'Edit repayment' : 'Record repayment') : sheet === 'categories' ? 'Categories' :
     sheet === 'types' ? 'Custom transaction types' : sheet === 'csv' ? 'CSV import preview' : 'Month sync preview';
 
   return (
@@ -986,28 +1040,9 @@ export default function App() {
             </Home>
           )}
           {tab === 'People' && (
-            <>
-              <View style={styles.split}>
-                <Text style={styles.heading}>Friends & balances</Text>
-                {button('Add friend', () => { setFriendName(''); setSheet('friend'); }, false, busy, 'account-plus-outline')}
-              </View>
-              <View style={styles.wrap}>
-                {button('Add loan', () => openManual('lent'), true, false, 'hand-coin-outline')}
-                {button('Record debt', () => openManual('owed'), false, false, 'account-clock-outline')}
-              </View>
-              {!people.length && emptyState('account-group-outline', 'Your friends list is empty', 'Add a friend here or choose Split with friends on an expense.')}
-              {people.map(item => (
-                <Pressable key={item.name} accessibilityRole="button" style={[styles.panel, styles.split]}
-                  onPress={() => { setPersonName(item.name); setSheet('person'); }}>
-                  <View style={[styles.categoryBadge, { backgroundColor: colors.soft }]}><Text style={styles.accent}>{item.name.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()}</Text></View>
-                  <View style={styles.grow}>
-                    <Text style={styles.rowTitle}>{item.name}</Text>
-                    {balanceLines(item)}
-                  </View>
-                  <Icon name="chevron-right" size={22} color={colors.accent} />
-                </Pressable>
-              ))}
-            </>
+            <People people={people} receive={lentBalance} pay={owedBalance} record={openManual}
+              open={name => { setPersonName(name); setSheet('person'); }}
+              add={() => { setFriendName(''); setSheet('friend'); }} />
           )}
           {tab === 'Insights' && <Insights key={month} month={month} entries={entries} categories={data.categories}
             people={people} styles={styles} colors={colors} renderPayments={rows}
@@ -1068,32 +1103,43 @@ export default function App() {
               <View style={styles.grow} importantForAccessibility={picker ? 'no-hide-descendants' : 'auto'}>
               <View style={styles.sheetHeader}>
                 <Text style={styles.heading}>{sheetTitle}</Text>
-                {button('', goBack, false, busy, sheet === 'split' || sheet === 'details' ? 'arrow-left' : 'close', sheet === 'split' || sheet === 'details' ? 'Back' : 'Close')}
+                {button('', goBack, false, busy, showBack ? 'arrow-left' : 'close', showBack ? 'Back' : 'Close')}
               </View>
-              <ScrollView key={sheet === 'categories' && categoryDraft ? 'category-editor' : sheet} ref={formScroll} style={styles.grow}
+              <ScrollView key={sheet === 'categories' && categoryDraft ? 'category-editor' : sheet === 'split' && reviewSplit ? 'review-shares' : sheet} ref={formScroll} style={styles.grow}
                 onScroll={event => { formOffset.current = event.nativeEvent.contentOffset.y; }}
                 scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
                 contentContainerStyle={styles.sheetContent}>
                 {sheetBody()}
               </ScrollView>
               {sheet === 'manual' && <View style={styles.formActions}>
-                {button(details.classification === 'owed' ? 'Save amount owed' :
+                {button(details.classification === 'owed' ? 'Save amount owed' : details.classification === 'lent' ? 'Save amount lent' :
                   details.classification === 'expense' ? 'Save expense' : details.classification === 'income' ? 'Save income' : 'Save transaction',
                   () => { void run(saveManual); }, true, busy || addingType || !merchant.trim() || !amount.trim(), 'check')}
               </View>}
               {sheet === 'details' && currentEntry && <View style={styles.formActions}>
                 {button('Save changes', () => { void run(() => saveEdit(currentEntry)); }, true, busy, 'check')}
               </View>}
+              {sheet === 'repayment' && <View style={styles.formActions}>
+                {!!repaymentError && <Text accessibilityLiveRegion="polite" style={styles.error}>{repaymentError}</Text>}
+                {selectedPerson && !repaymentError && !!amount.trim() &&
+                  <View style={styles.split} accessibilityLiveRegion="polite">
+                    <Text style={styles.small}>{direction === 'credit' ? 'Still to receive' : 'Still to pay'}</Text>
+                    <Text style={[styles.balanceAmount, styles.accent]}>{formatMoney(available - repaymentPaise)}</Text>
+                  </View>}
+                {button(linkedPayment ? 'Link repayment' : 'Save repayment', () => { void run(saveRepayment); },
+                  true, busy || !selectedPerson || !amount.trim() || !!repaymentError, 'check')}
+              </View>}
               {sheet === 'split' && <View style={styles.formActions}>
-                {(!!splitError || duplicateFriends) && <Text accessibilityLiveRegion="polite" style={styles.error}>{splitError || 'Choose each friend once.'}</Text>}
-                <View style={styles.split}><View style={styles.grow}><Text style={styles.small}>Your share</Text>
-                  <Text style={styles.balanceAmount}>{Number.isFinite(myShare) ? formatMoney(myShare) : '—'}</Text></View>
-                  {button(splitStart.current?.origin === 'summary' ? (splitting ? 'Save split' : 'Remove split') : 'Apply split', () => {
-                    if (!validatedShares()) return;
-                    if (splitStart.current?.origin === 'summary' && currentEntry) void run(() => saveEdit(currentEntry));
-                    else { Keyboard.dismiss(); setSheet(splitStart.current?.origin ?? 'details'); }
-                  }, true, busy || invalidShares || duplicateFriends || tooMuch, 'check')}
-                </View>
+                {reviewSplit ? <>
+                  {!validSplit && <Text accessibilityLiveRegion="polite" style={styles.error}>
+                    {splitError || (duplicateFriends ? 'Choose each friend once.' : 'Enter a positive share for everyone with up to two decimal places.')}
+                  </Text>}
+                  {button('Confirm split', applySplit, true, busy || !validSplit, 'check')}
+                </> : !splitting && !!splitStart.current?.participants.length ?
+                  button('Remove split', () => Alert.alert('Remove this split?', 'The full payment will count as your expense.', [
+                    { text: 'Cancel', style: 'cancel' }, { text: 'Remove split', onPress: applySplit },
+                  ]), false, busy, 'account-minus-outline') :
+                  button('Continue', () => { Keyboard.dismiss(); setReviewSplit(true); }, true, busy || !splitting, 'arrow-right')}
               </View>}
               </View>
               {picker && pickerBody()}

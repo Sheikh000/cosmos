@@ -140,8 +140,8 @@ export const ledger = requireNativeModule<LedgerModule>('UpiCapture');
 export const classifications: Record<Classification, string> = {
   expense: 'Expense',
   income: 'Income',
-  lent: 'Money I lent',
-  owed: 'Money I owe',
+  lent: 'I lent money',
+  owed: 'I owe money',
   transfer: 'Transfer',
 };
 
