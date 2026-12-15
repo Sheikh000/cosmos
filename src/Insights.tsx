@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { dateKey, formatMoney, ledger, type Category, type Entry, type PersonBalance } from './ledger';
-import { keyOf, merchantsFor, period, summarize, tagsOf } from './insights';
+import { keyOf, merchantsFor, period, summarize, tagsOf } from './spending';
 import { categoryIcon, Icon } from './icons';
-import type { InsightColors, InsightStyles } from './App';
+import type { InsightColors, InsightStyles } from './theme';
 
 interface Props {
   month: string;
