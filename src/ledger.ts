@@ -79,7 +79,15 @@ export interface RepaymentDraft {
   notes: string;
 }
 
+export type ThemeChoice = 'system' | 'light' | 'dark';
+export interface PayeeRule {
+  key: string;
+  direction: Direction;
+  categoryId: number;
+}
+
 export interface Snapshot {
+  rules: PayeeRule[];
   entries: Entry[];
   categories: Category[];
   types: TransactionType[];
@@ -114,6 +122,9 @@ interface LedgerModule {
   snapshot(month: string): Promise<Snapshot>;
   allEntries(): Promise<Entry[]>;
   monthEntries(month: string): Promise<Entry[]>;
+  getTheme(): ThemeChoice;
+  setTheme(theme: ThemeChoice): void;
+  updateRule(key: string, direction: Direction, categoryId: number | null): Promise<void>;
   coverage(): Promise<Coverage>;
   previewPaste(text: string): Promise<Payment | null>;
   canLearn(text: string): Promise<boolean>;

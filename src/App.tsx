@@ -12,6 +12,7 @@ import {
   classifications, countsAsSpending, dateKey, formatMoney, ledger, monthLabel,
   type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type Scan, type Snapshot,
 } from './ledger';
+import { Settings } from './Settings';
 import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
 import { keyOf } from './spending';
@@ -42,7 +43,7 @@ const emptyDetails: EntryDetails = {
   purpose: '', notes: '', tags: '', remember: false,
 };
 
-const emptySnapshot: Snapshot = { entries: [], categories: [], types: [], people: [], patterns: [] };
+const emptySnapshot: Snapshot = { entries: [], categories: [], types: [], people: [], patterns: [], rules: [] };
 const amountPattern = /^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?$/;
 const swatches = ['#D98358', '#5279AE', '#648660', '#A27A49', '#A06684', '#548D83', '#806EB0', '#74847B'];
 
@@ -1049,41 +1050,28 @@ export default function App() {
             openPerson={name => { setPersonName(name); setSheet('person'); }} />}
           </>}
           {tab === 'Settings' && (
-            <>
-              <Text style={styles.heading}>Capture</Text>
-              <View style={styles.panel}>
-                <Text style={styles.rowTitle}>Live SMS capture</Text>
-                <Text style={styles.body}>{coverage.receive ? 'Enabled. New UPI alerts can be saved automatically.' :
-                  coverage.smsBuild ? 'Allow SMS receipt to capture new UPI alerts.' : 'This build uses manual entry and pasted alerts.'}</Text>
-                {coverage.smsBuild && (coverage.receive ? button('Manage permissions', () => { void Linking.openSettings(); })
-                  : button('Enable live capture', () => { void run(async () => { await requestSms('receive'); }); }, true, busy))}
-              </View>
-              {coverage.smsBuild && <View style={styles.panel}>
-                <Text style={styles.rowTitle}>Month sync</Text>
-                <Text style={styles.body}>Read payment SMS for {monthLabel(month)}. Review the scan before applying it.</Text>
-                <MonthPicker month={month} onChange={setMonth} />
-                {button(busy ? 'Scanning…' : 'Preview SMS scan', () => { void run(previewMonth); }, false, busy)}
-              </View>}
-              <Text style={styles.heading}>Organization</Text>
-              {button('Manage categories', () => { setCategoryDraft(null); setSheet('categories'); }, false, false, 'shape-outline')}
-              {button('Custom transaction types', () => { setAddingType(false); setSheet('types'); }, false, false, 'format-list-bulleted-type')}
-              {!!data.patterns.length && <><Text style={styles.heading}>Learned formats</Text>
-                {data.patterns.map(pattern => chip(`${pattern.anchor} · ${pattern.enabled ? 'On' : 'Off'}`, pattern.enabled,
-                  () => { void run(async () => { await ledger.setPattern(pattern.anchor, !pattern.enabled); await refresh(); }); }))}
-              </>}
-              <View style={styles.panel}>
-                <Text style={styles.rowTitle}>Ledger files</Text>
-                <Text style={styles.small}>Export transactions from all months, or import a Cosmos CSV from this or an older version.</Text>
-                <View style={styles.wrap}>
-                  {button('Export CSV', () => { void run(async () => {
-                    const count = await ledger.exportCsv();
-                    if (count !== null) showNotice(`CSV saved with ${count} ${count === 1 ? 'entry' : 'entries'}.`);
-                  }); }, false, busy, 'file-delimited-outline')}
-                  {button('Import CSV', () => { void run(previewCsv); }, false, busy, 'database-import-outline')}
-                </View>
-              </View>
-              <Text style={styles.small}>Stored on this phone. Uninstalling Cosmos removes its ledger.</Text>
-            </>
+            <Settings data={data} coverage={coverage} busy={busy} month={month} onMonth={setMonth}
+              onCapture={() => { void run(async () => {
+                if (coverage.receive) await Linking.openSettings();
+                else await requestSms('receive');
+              }); }}
+              onScan={() => { void run(previewMonth); }}
+              onPattern={(anchor, enabled) => { void run(async () => {
+                await ledger.setPattern(anchor, enabled);
+                await refresh();
+              }); }}
+              onCategories={() => { setCategoryDraft(null); setSheet('categories'); }}
+              onTypes={() => { setAddingType(false); setSheet('types'); }}
+              onRule={(rule, categoryId) => { void run(async () => {
+                await ledger.updateRule(rule.key, rule.direction, categoryId);
+                await refresh();
+                showNotice(categoryId === null ? 'Payee rule removed.' : 'Payee rule updated.');
+              }); }}
+              onExport={() => { void run(async () => {
+                const count = await ledger.exportCsv();
+                if (count !== null) showNotice('CSV saved with ' + count + (count === 1 ? ' entry.' : ' entries.'));
+              }); }}
+              onImport={() => { void run(previewCsv); }} />
           )}
         </ScrollView>
         )}

@@ -80,7 +80,7 @@ class UpiCaptureModule : Module() {
       val database = LedgerDatabase.get(context())
       observerJob = CoroutineScope(Dispatchers.IO).launch {
         database.invalidationTracker.createFlow(
-          "transactions", "categories", "parsing_patterns", "transaction_types", emitInitialState = false,
+          "transactions", "categories", "parsing_patterns", "transaction_types", "rules", emitInitialState = false,
         ).collect { sendEvent("onLedgerChange", emptyMap<String, Any>()) }
       }
     }
@@ -99,6 +99,19 @@ class UpiCaptureModule : Module() {
     AsyncFunction("snapshot") { month: String ->
       val (start, end) = monthBounds(month)
       ledger().snapshot(start, end)
+    }
+
+    Function("getTheme") {
+      context().getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("theme", "system") ?: "system"
+    }
+
+    Function("setTheme") { theme: String ->
+      require(theme in setOf("system", "light", "dark"))
+      context().getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("theme", theme).apply()
+    }
+
+    AsyncFunction("updateRule") { key: String, direction: String, categoryId: Long? ->
+      ledger().updateRule(key, direction, categoryId)
     }
 
     AsyncFunction("coverage") {

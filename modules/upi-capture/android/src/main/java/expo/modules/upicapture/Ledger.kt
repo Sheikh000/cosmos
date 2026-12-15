@@ -24,6 +24,9 @@ internal class Ledger(context: Context) {
       "entries" to monthEntries(start, end),
       "categories" to dao.categories().map { mapOf("id" to it.id, "name" to it.name, "color" to it.color, "icon" to it.icon) },
       "types" to dao.types().map { mapOf("id" to it.id, "name" to it.name, "classification" to it.classification) },
+      "rules" to dao.rules().map {
+        mapOf("key" to it.merchantKey, "direction" to it.direction, "categoryId" to it.categoryId)
+      },
       "people" to (balances + friends).sortedBy { personKey(it.name) }.map(PersonBalance::asMap),
       "patterns" to dao.patterns().map { mapOf("anchor" to it.anchor, "enabled" to it.enabled) },
     )
@@ -47,6 +50,15 @@ internal class Ledger(context: Context) {
   }
 
   fun formats(): List<Pattern> = dao.patterns()
+
+  fun updateRule(key: String, direction: String, categoryId: Long?) = transaction {
+    require(dao.rule(key, direction) != null) { "This payee rule no longer exists." }
+    if (categoryId == null) dao.deleteRule(key, direction)
+    else {
+      require(dao.categories().any { it.id == categoryId }) { "Choose an existing category." }
+      dao.putRule(CategoryRule(key, direction, categoryId))
+    }
+  }
 
   fun setPattern(anchor: String, enabled: Boolean) = dao.setPattern(anchor, enabled)
 

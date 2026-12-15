@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo } from 'react';
+import { ledger, type ThemeChoice } from './ledger';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
 import { useFonts } from 'expo-font';
 import { Manrope_400Regular } from '@expo-google-fonts/manrope/400Regular';
@@ -15,14 +16,20 @@ export function useTheme() {
 }
 
 export function useAppTheme() {
-  const night = useColorScheme() === 'dark';
+  const [choice, setChoice] = useState<ThemeChoice>(() => ledger.getTheme());
+  const selectTheme = useCallback((value: ThemeChoice) => {
+    ledger.setTheme(value);
+    setChoice(value);
+  }, []);
+  const system = useColorScheme();
+  const night = choice === 'system' ? system === 'dark' : choice === 'dark';
   const colors = night ? dark : light;
   const [loaded] = useFonts({
     Manrope400: Manrope_400Regular, Manrope600: Manrope_600SemiBold,
     Manrope700: Manrope_700Bold, Manrope800: Manrope_800ExtraBold,
   });
   const styles = useMemo(() => makeStyles(colors, loaded), [colors, loaded]);
-  return useMemo(() => ({ night, colors, styles }), [night, colors, styles]);
+  return useMemo(() => ({ night, colors, styles, choice, selectTheme }), [night, colors, styles, choice, selectTheme]);
 }
 
 const light = {

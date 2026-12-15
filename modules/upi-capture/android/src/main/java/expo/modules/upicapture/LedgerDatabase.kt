@@ -160,6 +160,9 @@ internal interface LedgerDao {
 
   @Insert fun insertType(type: TransactionType): Long
 
+  @Query("SELECT * FROM rules ORDER BY merchantKey COLLATE NOCASE, direction")
+  fun rules(): List<CategoryRule>
+
   @Query("SELECT categoryId FROM rules WHERE merchantKey = :key AND direction = :direction")
   fun rule(key: String, direction: String): Long?
   @Upsert fun putRule(rule: CategoryRule)
