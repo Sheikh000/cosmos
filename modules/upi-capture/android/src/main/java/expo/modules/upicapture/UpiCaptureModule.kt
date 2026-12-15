@@ -94,6 +94,8 @@ class UpiCaptureModule : Module() {
       ledger().monthEntries(start, end)
     }
 
+    AsyncFunction("allEntries") { ledger().allEntries() }
+
     AsyncFunction("snapshot") { month: String ->
       val (start, end) = monthBounds(month)
       ledger().snapshot(start, end)

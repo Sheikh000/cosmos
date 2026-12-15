@@ -12,6 +12,9 @@ import {
   classifications, countsAsSpending, dateKey, formatMoney, ledger, monthLabel,
   type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type PersonBalance, type Scan, type Snapshot,
 } from './ledger';
+import { Activity } from './Activity';
+import { defaults, paymentType, type Filters } from './activityFilters';
+import { TransactionSummary } from './TransactionSummary';
 import { QuickEntry } from './QuickEntry';
 import { Home } from './Home';
 import { MonthPicker } from './MonthPicker';
@@ -57,8 +60,7 @@ export default function App() {
   const [loadedMonth, setLoadedMonth] = useState<string>();
   const [coverage, setCoverage] = useState<Coverage>({ smsBuild: false, receive: false, read: false });
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Classification | 'all' | 'review'>('all');
+  const [activityFilters, setActivityFilters] = useState<Filters>(defaults);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const requestSequence = useRef(0);
@@ -86,7 +88,7 @@ export default function App() {
   const [learn, setLearn] = useState(false);
   const [details, setDetails] = useState<EntryDetails>(emptyDetails);
   const summaryFromPerson = useRef(false);
-  const [editingId, setEditingId] = useState<number>();
+  const [selectedEntry, setSelectedEntry] = useState<Entry>();
   const [typeName, setTypeName] = useState('');
   const [typeBase, setTypeBase] = useState<Classification>('owed');
   const [extraFields, setExtraFields] = useState(false);
@@ -221,6 +223,7 @@ export default function App() {
     Keyboard.dismiss();
     setPicker(null);
     setSheet(null);
+    setSelectedEntry(undefined);
   }
 
   async function previewPaste() {
@@ -339,7 +342,7 @@ export default function App() {
     const saved = entry.shares.map(share => ({ id: ++nextParticipant.current, name: share.name, amount: String(share.paise / 100) }));
     setParticipants(saved);
     setEqualSplit(false);
-    setEditingId(entry.id);
+    setSelectedEntry(entry);
     setAmount(String(entry.amountPaise / 100));
     setDate(dateKey(entry.time));
     setMerchant(entry.merchant ?? '');
@@ -393,21 +396,19 @@ export default function App() {
   const lentBalance = people.reduce((total, item) => total + Math.max(0, item.receivable), 0);
   const owedBalance = people.reduce((total, item) => total + Math.max(0, item.payable), 0);
   const person = people.find(item => item.name === personName);
-  const currentEntry = entries.find(item => item.id === editingId)
-    ?? people.flatMap(item => item.entries).find(item => item.id === editingId);
+  const currentEntry = selectedEntry && (entries.find(item => item.id === selectedEntry.id)
+    ?? people.flatMap(item => item.entries).find(item => item.id === selectedEntry.id)
+    ?? selectedEntry);
   const customTypes = data.types ?? [];
-  const entryType = (entry: Entry) => {
-    if (entry.kind === 'repayment') return entry.direction === 'credit' ? 'They paid me' : 'I paid them';
-    return customTypes.find(type => type.id === entry.customTypeId)?.name ?? classifications[entry.classification];
-  };
   const reviewCount = entries.filter(item => item.review).length;
   const findCategory = (id: number | null) => data.categories.find(category => category.id === id);
-  const visible = entries.filter(entry => {
-    if (filter === 'review' && !entry.review) return false;
-    if (filter !== 'all' && filter !== 'review' && entry.classification !== filter) return false;
-    const haystack = [entry.merchant, entry.purpose, entry.tags, entry.notes, entry.bank, entry.reference, ...entry.shares.map(share => share.name), entry.personName, findCategory(entry.categoryId)?.name, entryType(entry)];
-    return haystack.some(value => (value ?? '').toLowerCase().includes(query.trim().toLowerCase()));
-  });
+
+  function openSummary(entry: Entry) {
+    Keyboard.dismiss();
+    summaryFromPerson.current = sheet === 'person';
+    setSelectedEntry(entry);
+    setSheet('summary');
+  }
 
   function button(label: string, onPress: () => void, primary = false, disabled = false, icon?: IconName, accessibilityLabel = label) {
     return (
@@ -442,23 +443,22 @@ export default function App() {
     );
   }
 
-  function rows(items: Entry[], groupByDay = false) {
-    const recent = tab === 'Home' && !groupByDay;
+  function rows(items: Entry[]) {
+    const recent = tab === 'Home';
     const today = dateKey(Date.now());
     const shortDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
     return items.map((entry, i) => {
       const category = findCategory(entry.categoryId);
       const share = entry.splitPaise;
       const meta = [
-        groupByDay ? null : recent ? (dateKey(entry.time) === today ? 'Today' : shortDate.format(entry.time)) : dateKey(entry.time), category?.name, entry.kind === 'refund' || entry.kind === 'reversal' ? entry.kind : recent && category && entry.classification === 'expense' && !entry.customTypeId ? null : entryType(entry),
+        recent ? (dateKey(entry.time) === today ? 'Today' : shortDate.format(entry.time)) : dateKey(entry.time),
+        category?.name, recent && category && entry.kind === 'payment' && entry.classification === 'expense' && !entry.customTypeId ? null : paymentType(entry, customTypes),
         entry.review ? 'Needs review' : entry.reversed ? 'Reversed' : entry.status !== 'posted' ? entry.status : null,
       ].filter(Boolean).join(' · ');
       return (
         <View key={entry.id}>
-          {groupByDay && (!i || dateKey(entry.time) !== dateKey(items[i - 1].time)) &&
-            <Text style={styles.dayLabel}>{new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'long' }).format(entry.time)}</Text>}
           <View style={recent ? (i > 0 && styles.recentDivider) : styles.entry}>
-          <Pressable onPress={() => { summaryFromPerson.current = sheet === 'person'; setEditingId(entry.id); setSheet('summary'); }} style={({ pressed }) => [styles.entryMain, pressed && styles.pressed]} accessibilityRole="button">
+          <Pressable onPress={() => openSummary(entry)} style={({ pressed }) => [styles.entryMain, pressed && styles.pressed]} accessibilityRole="button">
             <View style={[styles.categoryBadge, { backgroundColor: category ? category.color + '28' : colors.soft }]}>
               <Icon name={category ? categoryIcon(category.icon) : typeIcons[entry.classification]} size={21} color={colors.accent} />
             </View>
@@ -684,34 +684,10 @@ export default function App() {
 
   function sheetBody(): ReactNode {
     if (sheet === 'split') return splitEditor();
-    if (sheet === 'summary' && currentEntry) {
-      const entry = currentEntry;
-      const status = entry.reversed ? 'Reversed' : entry.review ? 'Needs review' : entry.status === 'posted' ? 'Completed' : entry.status;
-      const label = entry.kind === 'obligation' ? 'Amount owed' : entry.status !== 'posted' || entry.reversed ? 'Payment amount' :
-        entry.direction === 'credit' ? 'Received' : 'Paid';
-      return <>
-        <View style={styles.panel}>
-          <Text style={styles.heading}>{entry.merchant || entry.personName || entry.purpose || 'UPI payment'}</Text>
-          <Text style={styles.small}>{new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(entry.time)} · {entryType(entry)} · {status}</Text>
-          <Text style={styles.body}>{label}</Text><Text style={styles.heroAmount}>{formatMoney(entry.amountPaise)}</Text>
-          {entry.categoryId !== null && <Text style={styles.small}>{findCategory(entry.categoryId)?.name}</Text>}
-        </View>
-        {entry.splitPaise > 0 && <View style={styles.panel}>
-          <View style={styles.split}><Text style={styles.rowTitle}>Your share</Text>
-            <Text style={styles.balanceAmount}>{formatMoney(entry.amountPaise - entry.splitPaise)}</Text></View>
-          {entry.shares.map(share => <View key={share.name} style={styles.split}>
-            <Text style={styles.body}>{share.name}’s share</Text><Text style={styles.amount}>{formatMoney(share.paise)}</Text>
-          </View>)}
-        </View>}
-        {countsAsSpending(entry) && button(entry.splitPaise ? 'Edit split' : 'Split expense', () => edit(entry, 'split'), true, busy, 'account-multiple-outline')}
-        {button('Edit details', () => edit(entry), !countsAsSpending(entry), busy, 'pencil-outline')}
-        {!!(entry.bank || entry.account || entry.reference || entry.purpose || entry.notes || entry.tags) &&
-          <View style={styles.panel}>
-            {[entry.bank, entry.account && 'Account ending ' + entry.account, entry.reference && 'Reference ' + entry.reference,
-              entry.purpose, entry.tags, entry.notes].filter(Boolean).map((line, i) => <Text key={i} selectable style={styles.body}>{line}</Text>)}
-          </View>}
-      </>;
-    }
+    if (sheet === 'summary' && currentEntry) return (
+      <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => edit(currentEntry)}
+        split={() => edit(currentEntry, 'split')} />
+    );
     if (sheet === 'friend') return <>
       {field('Friend’s name', friendName, setFriendName)}
       {button('Save friend', () => { void run(async () => {
@@ -993,28 +969,21 @@ export default function App() {
         <StatusBar barStyle={night ? 'light-content' : 'dark-content'} />
         <TopBar tab={tab} onSettings={() => { previousTab.current = tab; setTab('Settings'); }}
           onBack={() => setTab(previousTab.current)} />
+        {tab === 'Activity' ? (
+          <Activity data={data} month={month} onMonth={setMonth} filters={activityFilters} onChange={setActivityFilters}
+            loading={loadedMonth !== month} error={error} retry={() => { void refresh(); }} onOpen={openSummary} />
+        ) : (
         <ScrollView key={tab} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
           {!!error && <Text style={styles.error}>{error}</Text>}
-          {(tab === 'Insights' || tab === 'Activity') && <MonthPicker month={month} onChange={setMonth} />}
+          {tab === 'Insights' && <MonthPicker month={month} onChange={setMonth} />}
           {loadedMonth !== month && tab !== 'Settings' && tab !== 'People' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
           {tab === 'Home' && (
             <Home key={month} month={month} entries={entries} receive={lentBalance} pay={owedBalance}
               reviews={reviewCount} onMonth={setMonth} onPeople={() => setTab('People')} onInsights={() => setTab('Insights')}
-              onActivity={review => { setQuery(''); setFilter(review ? 'review' : 'all'); setTab('Activity'); }}>
+              onActivity={review => { setActivityFilters({ ...defaults, type: review ? 'review' : 'all' }); setTab('Activity'); }}>
               {entries.length ? <View style={styles.recentList}>{rows(entries.slice(0, 5))}</View> :
                 emptyState('receipt-text-outline', 'No transactions this month', 'Tap + to add a payment or paste an alert.')}
             </Home>
-          )}
-          {tab === 'Activity' && (
-            <>
-              {field('Search transactions', query, setQuery, { placeholder: 'Payee, friend, tag or reference' })}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterRail}>
-                {chip('All types', filter === 'all', () => setFilter('all'))}
-                {Object.entries(classifications).map(([key, title]) => chip(title, filter === key, () => setFilter(key as Classification), key, typeIcons[key as Classification]))}
-                {reviewCount > 0 && chip('Needs review', filter === 'review', () => setFilter('review'))}
-              </ScrollView>
-              {visible.length ? rows(visible, true) : emptyState('magnify', 'No matching transactions', 'Try another month, search term or filter.')}
-            </>
           )}
           {tab === 'People' && (
             <>
@@ -1082,6 +1051,7 @@ export default function App() {
             </>
           )}
         </ScrollView>
+        )}
         <Navigation tab={tab} onSelect={setTab} onAdd={() => openManual()} onHeight={setNavHeight} />
         <Toast config={{ ledger: ({ text1, props }) => <View style={[styles.notice, styles.split]}>
           <Text accessibilityLiveRegion="polite" style={[styles.rowTitle, styles.grow]}>{text1}</Text>

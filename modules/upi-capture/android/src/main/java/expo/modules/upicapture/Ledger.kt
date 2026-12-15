@@ -13,6 +13,8 @@ internal class Ledger(context: Context) {
 
   fun monthEntries(start: Long, end: Long) = dao.entries(start, end).map(Entry::asMap)
 
+  fun allEntries() = dao.exportEntries().map(Entry::asMap)
+
   fun snapshot(start: Long, end: Long): Map<String, Any> = transaction {
     seedCategories()
     val balances = summarizePeople(dao.balanceEntries())

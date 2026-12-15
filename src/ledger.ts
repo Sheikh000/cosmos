@@ -112,6 +112,7 @@ export interface CsvPreview {
 interface LedgerModule {
   addListener(name: 'onLedgerChange', listener: () => void): { remove(): void };
   snapshot(month: string): Promise<Snapshot>;
+  allEntries(): Promise<Entry[]>;
   monthEntries(month: string): Promise<Entry[]>;
   coverage(): Promise<Coverage>;
   previewPaste(text: string): Promise<Payment | null>;
