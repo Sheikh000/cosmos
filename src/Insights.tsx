@@ -45,7 +45,7 @@ function PaceChart({ current, previous, day, selectDay, colors }: {
   const points = (values: number[]) => values.map((sum, i) => x(i) + ',' + y(sum)).join(' ');
   return <Pressable accessible={false} onLayout={event => setWidth(Math.max(16, event.nativeEvent.layout.width))}
     onPress={event => selectDay(Math.max(1, Math.min(length, 1 + Math.round((event.nativeEvent.locationX - 6) / (width - 12) * (length - 1)))))}>
-    <View pointerEvents="none">
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
       <Svg width="100%" height={118} viewBox={`0 0 ${width} 118`}>
         {[9, 59, 109].map(h => <Line key={h} x1={6} x2={width - 6} y1={h} y2={h} stroke={colors.line} />)}
         {previous && <Polyline points={points(previous)} stroke={colors.muted} strokeDasharray="5 5" strokeWidth={2} fill="none" />}
@@ -143,6 +143,7 @@ export default function Insights({ month, entries, categories, people, styles, c
         <PaceChart current={current.cumulative} previous={compare ? prior.cumulative : undefined}
           day={explore ? selectedDay : undefined} selectDay={selectDay} colors={colors} />
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: explore }}
+          accessibilityLabel="Daily spending and cumulative totals" accessibilityHint="Show or hide day-by-day payments"
           style={[styles.split, local.toggle]} onPress={() => { setExplore(!explore); setShowDay(false); }}>
           <Text style={styles.small}>Cumulative spending</Text>
           <View style={styles.iconLabel}>

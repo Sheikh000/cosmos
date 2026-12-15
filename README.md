@@ -32,22 +32,31 @@ If Linux detects the phone over USB but ADB lists no device, restart the SDK's A
 
 ## Test on-device
 
-1. Install the SMS build on your Android 12+ phone. In Settings, enable live capture. The installer and phone must allow Android's restricted SMS permissions.
+1. Install the SMS build on your Android 12+ phone. Tap the gear, then open **Automation → Automatic SMS capture → Enable capture**. The installer and phone must allow Android's restricted SMS permissions.
 2. Send a small UPI payment, open Home, and check the amount, date, payee, and reference. Try one payment when Cosmos is in the background.
-3. Select the corresponding month and choose **Sync this month**. Grant SMS history access, review the scan, and apply it. Check the same month a second time to verify that replay does not add a duplicate.
-4. Use **Add** to record a transaction with a payee, amount, category, and optional notes. Use **Record debt** in People to log an amount owed separately from spending. **Custom type** creates a reusable label with an existing accounting treatment. Turn on **Remember payee category** to save a rule for future matching payments.
-5. Test a missed alert with **Add → Read message**. Correct the fields if needed. Eligible new formats can be remembered. A month scan can try the saved format on past messages.
+3. In **Settings → Import past messages**, select the month and choose **Preview messages**. Grant SMS history access, review the scan, and apply it. Check the same month a second time to verify that replay does not add a duplicate.
+4. Use the center **+** to record a transaction with a payee, amount, category, and optional notes. Use **I owe money** in People to log an amount owed separately from spending. **Settings → Custom transaction types → Add custom type** creates a reusable label with an existing accounting treatment. Under **Notes and more**, turn on **Remember payee category** to save a rule. Check **Settings → Payee rules** to change or remove it. Verify that existing payments keep their categories.
+5. Test a missed alert with **+ → Paste payment message → Read message**. Correct the fields if needed. Eligible new formats can be remembered. A month scan can try the saved format on past messages.
 
 ## People, edits, and CSV
 
-Open **People → Add friend** to save someone before recording a payment. On a new or completed expense, choose **Split expense**, then add each participant. Choose equal shares or enter a custom amount per friend. Equal splits distribute any remaining paise starting with your share. The transaction keeps the full bank amount, spending totals include your share, and People shows how much each friend owes. Use **Add loan** when someone owes you or **Record debt** when you owe them. On a person's page, **They paid me** and **I paid them** record full or partial repayments. A completed bank transaction can also be marked as a repayment from its details.
+Open **People → Add friend** to save someone before recording a payment. Choose **Split with friends** on a new expense or **Split expense** on a completed payment. Select friends, then tap **Continue**. Choose equal shares or enter a custom amount per friend. Equal splits distribute any remaining paise starting with your share. The transaction keeps the full bank amount, spending totals include your share, and People shows how much each friend owes. Use **I lent money** when someone owes you or **I owe money** when you owe them. On a person's page, **Record repayment received** and **Record what I paid back** record full or partial repayments. A completed bank transaction can also be marked as a repayment from its details.
 
 Open a transaction to read its payment details and shares. Choose **Edit details** to change its amount, date, name, or tags, or to delete it. The latest edit or deletion can be undone from the temporary confirmation above the bottom navigation. Deleted entries are omitted from the ledger and CSV, and SMS re-scans remember which alerts were already seen.
 
-Home shows expenses for the selected month and all outstanding amounts to collect or pay. Tap **People balances** to see the amounts by person.
+Home shows expenses for the selected month and all outstanding amounts to collect or pay. Tap **People · All time** to see the amounts by person.
 
-Use **Settings → Ledger files** to export all months or to import a Cosmos CSV through Android's local file picker. Import previews new entries, duplicates, and unreadable rows before applying changes. It adds entries without replacing the existing ledger and includes loans, repayments, categories, and notes. For an edited CSV, keep the original column headings and ISO dates (YYYY-MM-DD). Older Cosmos CSVs with Date, Amount INR and Direction remain importable, including one-friend splits. CSV covers transaction history. Friends with no transactions, learned formats and payee rules are stored only in the app. To retain all app data, install updates over the same variant signed with the same key. Uninstalling or clearing app storage erases the local ledger.
+Use **Settings → Your data** to export all months or to import a Cosmos CSV through Android's local file picker. Import previews new entries, duplicates, and unreadable rows before applying changes. It adds entries without replacing the existing ledger and includes loans, repayments, categories, and notes. For an edited CSV, keep the original column headings and ISO dates (YYYY-MM-DD). Older Cosmos CSVs with Date, Amount INR and Direction remain importable, including one-friend splits. CSV covers transaction history. Friends with no transactions, learned formats and payee rules are stored only in the app. To retain all app data, install updates over the same variant signed with the same key. Uninstalling or clearing app storage erases the local ledger.
+
+## Usability checks on Android
+
+- In **Settings → Theme**, try Light and Dark, restart Cosmos, and check the selection persists. Choose System and switch the phone theme.
+- Enable TalkBack. Move through the tabs, open a split transaction, and check that the amount and personal share are announced. Use **Insights → Explore days** to navigate the chart without tapping a point.
+- Increase font size and display size. Check the Activity and People filters, Settings rows, and save buttons with the keyboard open.
+- Enable Android's reduced motion and high contrast options. Check tab changes, month selection, the total after an edit, and Settings disclosures.
+- Change a transaction and press Back. Try **Keep editing**, then **Discard**. Confirm a deletion and use **Undo** to restore it.
+- On the manual build, check that SMS permission and inbox import controls are absent.
 
 ## Checks
 
-Run `npm run typecheck` for the React Native UI. The Kotlin smoke fixture in `tests/ParserSmoke.kt` can be compiled alongside `UpiParser.kt` and run on the JVM. It covers synthetic bank variants, failed alerts, reversals, and nonpayment messages. Test captures on the actual phone before relying on any bank's coverage.
+Run `npm run typecheck` and `npm run lint` for the React Native UI. The Kotlin smoke fixture in `tests/ParserSmoke.kt` can be compiled alongside `UpiParser.kt` and run on the JVM. It covers synthetic bank variants, failed alerts, reversals, and nonpayment messages. Test captures on the actual phone before relying on any bank's coverage.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useRef, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { categoryIcon, Icon } from './icons';
 import { classifications, dateKey, ledger, moveMonth, type Category, type Classification, type Entry, type EntryDetails } from './ledger';
@@ -29,7 +29,8 @@ const labels = {
 
 export function QuickEntry({ month, entries, categories, friends, amount, merchant, details, customLabel,
   onAmount, onMerchant, onCategory, onType, onPicker, onFocus, typeOptions }: Props) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, screenReader } = useTheme();
+  const payeeInput = useRef<TextInput>(null);
   const [history, setHistory] = useState<Entry[]>([]);
   const current = dateKey(Date.now()).slice(0, 7);
   const { classification: type, categoryId } = details;
@@ -82,14 +83,14 @@ export function QuickEntry({ month, entries, categories, friends, amount, mercha
     </View>
     <View>
       <Text style={[styles.small, local.label]}>Amount (₹)</Text>
-      <TextInput autoFocus={!amount} accessibilityLabel="Amount in rupees" keyboardType="decimal-pad" value={amount}
-      onChangeText={onAmount} selectTextOnFocus placeholder="0" placeholderTextColor={colors.muted}
+      <TextInput autoFocus={!screenReader && !amount} accessibilityLabel="Amount in rupees" keyboardType="decimal-pad" value={amount}
+      onChangeText={onAmount} returnKeyType="next" onSubmitEditing={() => payeeInput.current?.focus()} selectTextOnFocus placeholder="0" placeholderTextColor={colors.muted}
       style={[styles.spendingAmount, local.amount]} selectionColor={colors.accent} onFocus={onFocus} />
     </View>
     {typeOptions}
     <View style={styles.field}>
       <Text style={styles.buttonText}>{labels[type]}</Text>
-      <TextInput accessibilityLabel={labels[type]} value={merchant} onChangeText={onMerchant} onFocus={onFocus}
+      <TextInput ref={payeeInput} accessibilityLabel={labels[type]} returnKeyType="done" value={merchant} onChangeText={onMerchant} onFocus={onFocus}
         placeholder={people ? 'Person or business' : type === 'expense' ? 'e.g. Corner Café' : 'Name'}
         placeholderTextColor={colors.muted} style={styles.input} />
       {suggestions.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled"

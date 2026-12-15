@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { describePayment } from './accessibility';
 import { ActivityOptions } from './ActivityOptions';
 import { defaults, groupActivity, paymentStatus, paymentTime, paymentType, typeLabels, type Filters } from './activityFilters';
 import { dateKey, formatMoney, ledger, monthLabel, type Entry, type Snapshot } from './ledger';
@@ -92,7 +93,7 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
       </Pressable>
     </View>
     {!!filtered && <View style={styles.split}>
-      <Text style={[styles.small, styles.grow]}>{[...details, !pending && !issue &&
+      <Text accessibilityLiveRegion="polite" style={[styles.small, styles.grow]}>{[...details, !pending && !issue &&
         count + (count === 1 ? ' result' : ' results')].filter(Boolean).join(' · ')}</Text>
       <Pressable accessibilityRole="button" style={styles.iconButton} onPress={() => onChange(defaults)}>
         <Text style={[styles.small, styles.accent]}>Clear all</Text>
@@ -117,7 +118,7 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
           <Text style={styles.small}>{filtered ? 'Try another search or clear the filters.' : 'Choose another month or tap + to record a payment.'}</Text>
         </View>}
       renderSectionHeader={({ section }) => <View style={[styles.split, local.day]}>
-        <Text style={[styles.dayLabel, styles.grow]}>{section.key === today ? 'Today' : section.key === yesterday ?
+        <Text accessibilityRole="header" style={[styles.dayLabel, styles.grow]}>{section.key === today ? 'Today' : section.key === yesterday ?
           'Yesterday' : dayFormat.format(section.data[0].time)}</Text>
         <Text style={[styles.dayLabel, local.amount]}>Spent {formatMoney(section.spent)}</Text>
       </View>}
@@ -128,7 +129,8 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
         const label = paymentType(item, data.types);
         const meta = [category?.name, !category || item.classification !== 'expense' || item.kind !== 'payment' || item.customTypeId ? label : '',
           paymentTime(item)].filter(Boolean).join(' · ');
-        return <Pressable accessibilityRole="button" onPress={() => onOpen(item)}
+        return <Pressable accessibilityRole="button" accessibilityLabel={describePayment(item, meta)}
+          accessibilityHint="Open transaction details" onPress={() => onOpen(item)}
           style={({ pressed }) => [styles.entryMain, { backgroundColor: colors.surface },
             index ? styles.recentDivider : local.first, index === section.data.length - 1 && local.last, pressed && styles.pressed]}>
           <View style={[styles.categoryBadge, { backgroundColor: category ? category.color + '28' : colors.soft }]}>
@@ -156,8 +158,8 @@ const local = StyleSheet.create({
   header: { gap: 6, paddingBottom: 8 },
   search: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, borderWidth: 1, paddingLeft: 12, gap: 8 },
   input: { minHeight: 50, paddingRight: 8 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  quick: { flex: 1, borderRadius: 14, gap: 3 },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  quick: { flexGrow: 1, paddingHorizontal: 5, borderRadius: 14, gap: 3 },
   day: { paddingTop: 8, paddingHorizontal: 4 },
   first: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   last: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },

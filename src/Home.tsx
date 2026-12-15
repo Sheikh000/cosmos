@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from './icons';
 import { dateKey, formatMoney, ledger, monthLabel, type Entry } from './ledger';
+import { Transition } from './Transition';
 import { MonthPicker } from './MonthPicker';
 import { period, summarize } from './spending';
 import { useTheme } from './theme';
@@ -43,12 +44,18 @@ export function Home({ month, entries, receive, pay, reviews, onMonth, onPeople,
   return <>
     <View style={styles.spendingCard}>
       <MonthPicker month={month} onChange={onMonth} />
-      <Pressable accessibilityRole="button" accessibilityHint="Open spending insights" onPress={onInsights}>
+      <Pressable accessibilityRole="button" accessibilityHint="Open spending insights"
+        accessibilityLabel={['Total spent ' + formatMoney(total), comparison,
+          count + (count === 1 ? ' expense' : ' expenses'),
+          count && days > 1 ? 'Highest daily spend ' + formatMoney(peak) + ' on day ' + (daily.indexOf(peak) + 1) : '']
+          .filter(Boolean).join(', ')} onPress={onInsights}>
         <View style={styles.split}>
           <Text style={styles.body}>Total spent</Text>
           <Icon name="chart-line" size={20} color={colors.accent} />
         </View>
-        <Text style={styles.spendingAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(total)}</Text>
+        <Transition key={total}>
+          <Text style={styles.spendingAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(total)}</Text>
+        </Transition>
         <Text style={styles.small}>{comparison ?? (count === 1 ? '1 expense' : count + ' expenses')}</Text>
         {count > 0 && days > 1 && <>
           <View style={local.bars} accessible={false}>
@@ -89,8 +96,8 @@ export function Home({ month, entries, receive, pay, reviews, onMonth, onPeople,
       <Icon name="chevron-right" color={colors.warning} size={20} />
     </Pressable>}
     <View style={styles.split}>
-      <Text style={styles.heading}>Recent activity</Text>
-      {entries.length > 0 && <Pressable accessibilityRole="button" style={styles.iconButton} onPress={() => onActivity(false)}>
+      <Text accessibilityRole="header" style={styles.heading}>Recent activity</Text>
+      {entries.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="See all transactions" style={styles.iconButton} onPress={() => onActivity(false)}>
         <Text style={[styles.buttonText, styles.accent]}>See all</Text>
       </Pressable>}
     </View>

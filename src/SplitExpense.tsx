@@ -75,7 +75,7 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
       {shares.map((share, index) => <View key={share.name} style={[styles.split, styles.recentDivider, local.share]}>
         <Text style={[styles.body, styles.grow]}>{share.name}</Text>
         {equal ? <Text style={styles.amount}>{formatMoney(Math.round(Number(share.amount) * 100))}</Text> :
-          <TextInput accessibilityLabel={share.name + ' share in rupees'} value={share.amount} keyboardType="decimal-pad"
+          <TextInput accessibilityLabel={'Share for ' + share.name + ' in rupees'} value={share.amount} keyboardType="decimal-pad"
             style={[styles.input, local.amount]} placeholder="₹0" placeholderTextColor={colors.muted}
             onFocus={onFocus} selectTextOnFocus onChangeText={value => changeAmount(index, value)} />}
       </View>)}

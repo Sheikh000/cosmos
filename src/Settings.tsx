@@ -3,6 +3,7 @@ import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'rea
 import { version } from '../package.json';
 import { Icon, type IconName } from './icons';
 import { monthLabel, type Coverage, type PayeeRule, type Snapshot, type ThemeChoice } from './ledger';
+import { Transition } from './Transition';
 import { MonthPicker } from './MonthPicker';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
@@ -93,11 +94,13 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
         onPress={direct ? action : () => setExpanded(open ? '' : label)}
         style={({ pressed }) => [styles.entryMain, pressed && styles.pressed]}>
         <Icon name={icon} size={22} color={colors.accent} />
-        <Text style={[styles.rowTitle, styles.grow]}>{label}</Text>
-        {!!value && <Text style={[styles.small, local.value]}>{value}</Text>}
+        <View style={[styles.grow, local.description]}>
+          <Text style={styles.rowTitle}>{label}</Text>
+          {!!value && <Text style={styles.small}>{value}</Text>}
+        </View>
         <Icon name={direct ? 'chevron-right' : open ? 'chevron-up' : 'chevron-down'} size={20} color={colors.muted} />
       </Pressable>
-      {!direct && open && <View style={local.detail}>{action}</View>}
+      {!direct && open && <Transition><View style={local.detail}>{action}</View></Transition>}
     </View>;
   }
   function action(label: string, press: () => void) {
@@ -169,5 +172,5 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
 const local = StyleSheet.create({
   group: { gap: 6, paddingTop: 6 },
   detail: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
-  value: { textAlign: 'right', maxWidth: '40%' },
+  description: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
 });

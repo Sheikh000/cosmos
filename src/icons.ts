@@ -1,7 +1,10 @@
-import type { ComponentProps } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
-export { MaterialCommunityIcons as Icon };
+// Interactive parents provide the name, not the icon font's private glyph.
+export function Icon(props: ComponentProps<typeof MaterialCommunityIcons>) {
+  return createElement(MaterialCommunityIcons, { accessible: false, importantForAccessibility: 'no', ...props });
+}
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 export const categoryIcons = [

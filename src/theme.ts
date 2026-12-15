@@ -1,3 +1,4 @@
+import { useAccessibilityPreferences } from './accessibility';
 import { ledger, type ThemeChoice } from './ledger';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
@@ -16,20 +17,27 @@ export function useTheme() {
 }
 
 export function useAppTheme() {
-  const [choice, setChoice] = useState<ThemeChoice>(() => ledger.getTheme());
+  const [choice, setChoice] = useState<ThemeChoice>(() => ledger.getTheme?.() ?? 'system');
   const selectTheme = useCallback((value: ThemeChoice) => {
-    ledger.setTheme(value);
+    ledger.setTheme?.(value);
     setChoice(value);
   }, []);
   const system = useColorScheme();
   const night = choice === 'system' ? system === 'dark' : choice === 'dark';
-  const colors = night ? dark : light;
+  const { reduceMotion, screenReader, highContrast } = useAccessibilityPreferences();
+  const colors = useMemo(() => {
+    const palette = night ? dark : light;
+    if (!highContrast) return palette;
+    return { ...palette, muted: palette.text, line: palette.muted,
+      accent: night ? '#98FBDC' : '#005441', warning: night ? '#FFE0A3' : '#713900' };
+  }, [night, highContrast]);
   const [loaded] = useFonts({
     Manrope400: Manrope_400Regular, Manrope600: Manrope_600SemiBold,
     Manrope700: Manrope_700Bold, Manrope800: Manrope_800ExtraBold,
   });
   const styles = useMemo(() => makeStyles(colors, loaded), [colors, loaded]);
-  return useMemo(() => ({ night, colors, styles, choice, selectTheme }), [night, colors, styles, choice, selectTheme]);
+  return useMemo(() => ({ night, colors, styles, choice, selectTheme, reduceMotion, screenReader }),
+    [night, colors, styles, choice, selectTheme, reduceMotion, screenReader]);
 }
 
 const light = {
@@ -49,11 +57,11 @@ function makeStyles(c: typeof light, loaded: boolean) {
     root: { flex: 1, backgroundColor: c.bg },
     grow: { flex: 1 },
     header: { backgroundColor: c.surface, borderBottomColor: c.line, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 6 },
-    brand: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+    brand: { flexShrink: 1, flexDirection: 'row', gap: 10, alignItems: 'center' },
     brandMark: { width: 34, height: 34 },
     wordmark: { color: c.text, fontSize: 25, ...face(800), letterSpacing: -0.7 },
     page: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 30, gap: 12 },
-    pageTitle: { color: c.text, fontSize: 26, ...face(700), letterSpacing: -1 },
+    pageTitle: { flexShrink: 1, color: c.text, fontSize: 26, ...face(700), letterSpacing: -1 },
     filterRail: { alignItems: 'center', gap: 8 },
     dayLabel: { color: c.muted, ...face(600), fontSize: 13, paddingTop: 6, paddingBottom: 8 },
     emptyState: { padding: 20, borderRadius: 18, gap: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line },
@@ -81,20 +89,20 @@ function makeStyles(c: typeof light, loaded: boolean) {
     shareCard: { padding: 12, gap: 8, backgroundColor: c.bg, borderRadius: 14 },
     panel: { padding: 16, borderRadius: 16, backgroundColor: c.surface, gap: 12 },
     button: { flexDirection: 'row', gap: 7, minHeight: 48, minWidth: 48, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', alignItems: 'center', borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
-    buttonText: { color: c.text, fontSize: 15, ...face(600) },
-    primary: { backgroundColor: c.accent, borderColor: c.accent },
+    buttonText: { flexShrink: 1, color: c.text, fontSize: 15, ...face(600) },
+    primary: { minHeight: 52, backgroundColor: c.accent, borderColor: c.accent },
     primaryText: { color: c.accentText },
     accent: { color: c.accent, ...face(700) },
     pressed: { opacity: 0.75 },
     disabled: { opacity: 0.45 },
-    chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
+    chip: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
     chipSelected: { backgroundColor: c.soft, borderColor: c.accent },
     navigation: { flexDirection: 'row', borderTopWidth: 1, borderColor: c.line, backgroundColor: c.surface, padding: 6, gap: 3 },
-    navButton: { flex: 1, minHeight: 57, gap: 3, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
+    navButton: { flex: 1, minWidth: 48, minHeight: 57, gap: 3, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
     iconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
     addButton: { width: 52, height: 52, borderRadius: 18, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
     navActive: { backgroundColor: c.soft },
-    navText: { ...face(400), color: c.muted, fontSize: 12, textAlign: 'center' },
+    navText: { ...face(600), color: c.muted, fontSize: 12, textAlign: 'center' },
     barRow: { gap: 7, minHeight: 48 },
     bar: { height: 8, borderRadius: 6, backgroundColor: c.line, overflow: 'hidden' },
     barFill: { height: 8, borderRadius: 6 },
@@ -105,10 +113,10 @@ function makeStyles(c: typeof light, loaded: boolean) {
     formActions: { paddingHorizontal: 18, paddingVertical: 8, gap: 8, borderTopWidth: 1, borderColor: c.line, backgroundColor: c.surface },
     sheetContent: { padding: 18, paddingTop: 4, paddingBottom: 36, gap: 14 },
     field: { gap: 6 },
-    input: { ...face(400), color: c.text, fontSize: 16, borderWidth: 1, borderColor: c.line, borderRadius: 12, backgroundColor: c.surface, padding: 12, minHeight: 48 },
+    input: { ...face(400), color: c.text, fontSize: 16, borderWidth: 1, borderColor: c.muted, borderRadius: 12, backgroundColor: c.surface, padding: 12, minHeight: 48 },
     multiline: { minHeight: 84, textAlignVertical: 'top' },
     iconOption: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface },
-    swatch: { width: 48, height: 48, borderRadius: 24, borderWidth: 4 },
+    swatch: { alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 24, borderWidth: 4 },
   });
 }
 

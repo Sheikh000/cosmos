@@ -75,7 +75,7 @@ export function People({ people, receive, pay, open, add, record }: {
       </View>
       <View style={local.filters}>
         {filters.map(label => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: filter === label }}
-          onPress={() => setFilter(label)} style={[styles.grow, styles.iconButton, filter === label && styles.navActive]}>
+          onPress={() => setFilter(label)} style={[local.filter, styles.iconButton, filter === label && styles.navActive]}>
           <Text style={[styles.small, filter === label && styles.accent]}>{label}</Text>
         </Pressable>)}
       </View>
@@ -129,7 +129,7 @@ export function PersonDetails({ person, record, repay, open }: {
       </Pressable>}
     </View>)}
     <MoneyActions record={record} name={person.name} />
-    <Text style={styles.heading}>History</Text>
+    <Text accessibilityRole="header" style={styles.heading}>History</Text>
     <View style={styles.recentList}>
       {!person.entries.length && <Text style={[styles.body, local.empty]}>No shared expenses or payments yet.</Text>}
       {person.entries.map((entry, index) => {
@@ -158,7 +158,8 @@ const local = StyleSheet.create({
   rightColumn: { borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: 16 },
   search: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, gap: 10, borderRadius: 14 },
   input: { minHeight: 50 },
-  filters: { flexDirection: 'row', gap: 4 },
+  filter: { flexGrow: 1, paddingHorizontal: 6 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   values: { maxWidth: '43%', gap: 6 },
   value: { alignItems: 'flex-end' },
   empty: { padding: 16 },

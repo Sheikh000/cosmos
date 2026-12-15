@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, BackHandler, Keyboard, Linking, Modal, PermissionsAndroid, Pressable, ScrollView,
+  AccessibilityInfo, ActivityIndicator, Alert, AppState, BackHandler, Keyboard, Linking, Modal, PermissionsAndroid, Pressable, ScrollView,
   StatusBar, Switch, Text, TextInput, View,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -12,6 +12,8 @@ import {
   classifications, countsAsSpending, dateKey, formatMoney, ledger, monthLabel,
   type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type Scan, type Snapshot,
 } from './ledger';
+import { describePayment } from './accessibility';
+import { Transition } from './Transition';
 import { Settings } from './Settings';
 import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
@@ -45,11 +47,20 @@ const emptyDetails: EntryDetails = {
 
 const emptySnapshot: Snapshot = { entries: [], categories: [], types: [], people: [], patterns: [], rules: [] };
 const amountPattern = /^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?$/;
+const swatchNames = ['Terracotta', 'Blue', 'Green', 'Ochre', 'Rose', 'Teal', 'Purple', 'Grey'];
 const swatches = ['#D98358', '#5279AE', '#648660', '#A27A49', '#A06684', '#548D83', '#806EB0', '#74847B'];
+
+function leaveDraft(changed: boolean, leave: () => void) {
+  if (!changed) { leave(); return; }
+  Alert.alert('Discard changes?', 'Your unsaved changes will be lost.', [
+    { text: 'Keep editing', style: 'cancel' },
+    { text: 'Discard', style: 'destructive', onPress: leave },
+  ]);
+}
 
 export default function App() {
   const theme = useAppTheme();
-  const { night, colors, styles } = theme;
+  const { night, colors, styles, reduceMotion, screenReader } = theme;
   const [tab, setTab] = useState<Tab>('Home');
   const previousTab = useRef<Tab>('Home');
   useEffect(() => {
@@ -147,11 +158,11 @@ export default function App() {
           if (!Keyboard.isVisible() || TextInput.State.currentlyFocusedInput() !== input) return;
           const visibleBottom = Math.min(top + height, Keyboard.metrics()?.screenY ?? Infinity);
           const hiddenHeight = inputTop + inputHeight + 20 - visibleBottom;
-          if (hiddenHeight > 0) scroll.scrollTo({ y: formOffset.current + hiddenHeight, animated: true });
+          if (hiddenHeight > 0) scroll.scrollTo({ y: formOffset.current + hiddenHeight, animated: !reduceMotion });
         });
       });
     }, 80);
-  }, []);
+  }, [reduceMotion]);
 
   useEffect(() => {
     formOffset.current = 0;
@@ -161,7 +172,7 @@ export default function App() {
       shown.remove();
       if (focusTimer.current) clearTimeout(focusTimer.current);
     };
-  }, [sheet, reviewSplit, revealFocusedField]);
+  }, [sheet, reviewSplit, addingType, revealFocusedField]);
 
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
@@ -177,9 +188,15 @@ export default function App() {
     }
   }
 
+  const [undoTimeout, setUndoTimeout] = useState(9000);
+  useEffect(() => {
+    void AccessibilityInfo.getRecommendedTimeoutMillis(9000).then(setUndoTimeout).catch(() => {});
+  }, []);
+
   function showNotice(text: string, undo?: string) {
+    if (screenReader) AccessibilityInfo.announceForAccessibility(text + (undo ? ' Undo available.' : ''));
     Toast.show({ type: 'ledger', text1: text, position: 'bottom', bottomOffset: navHeight + 10,
-      visibilityTime: undo ? 9000 : 3500, props: { undo } });
+      autoHide: !screenReader || !undo, visibilityTime: undo ? undoTimeout : 4500, props: { undo } });
   }
 
   const initialDraft = useRef({ name: '', date: '', type: 'expense' as Classification });
@@ -190,11 +207,7 @@ export default function App() {
       amount || merchant !== initial.name || date !== initial.date || splitting || details.categoryId !== null ||
       details.classification !== initial.type || details.customTypeId !== null || details.notes || details.tags ||
       details.purpose || (addingType && typeName);
-    if (!changed) { next(); return; }
-    Alert.alert('Discard this entry?', 'Your unsaved changes will be lost.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: next },
-    ]);
+    leaveDraft(!!changed, next);
   }
 
   function openManual(classification: 'expense' | 'lent' | 'owed' = 'expense', name = '') {
@@ -395,12 +408,16 @@ export default function App() {
   }
 
   function removeEntry(entry: Entry) {
-    void run(async () => {
-      const token = await ledger.deleteEntry(entry.id);
-      closeSheet();
-      showNotice('Transaction deleted.', token);
-      await refresh();
-    });
+    const name = entry.personName || entry.merchant || entry.purpose || 'Payment';
+    Alert.alert('Delete transaction?', name + ' · ' + formatMoney(entry.amountPaise), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => { void run(async () => {
+        const token = await ledger.deleteEntry(entry.id);
+        closeSheet();
+        showNotice('Transaction deleted.', token);
+        await refresh();
+      }); } },
+    ]);
   }
 
   const entries = loadedMonth === month ? data.entries : [];
@@ -437,9 +454,9 @@ export default function App() {
 
   function button(label: string, onPress: () => void, primary = false, disabled = false, icon?: IconName, accessibilityLabel = label) {
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={disabled} onPress={onPress}
+      <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, busy: primary && busy }} disabled={disabled} onPress={onPress}
         style={({ pressed }) => [styles.button, primary && styles.primary, pressed && styles.pressed, disabled && styles.disabled]}>
-        {icon && <Icon name={icon} size={20} color={primary ? colors.accentText : colors.accent} />}
+        {primary && busy ? <ActivityIndicator size="small" color={colors.accentText} /> : icon && <Icon name={icon} size={20} color={primary ? colors.accentText : colors.accent} />}
         {!!label && <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>}
       </Pressable>
     );
@@ -483,7 +500,8 @@ export default function App() {
       return (
         <View key={entry.id}>
           <View style={recent ? (i > 0 && styles.recentDivider) : styles.entry}>
-          <Pressable onPress={() => openSummary(entry)} style={({ pressed }) => [styles.entryMain, pressed && styles.pressed]} accessibilityRole="button">
+          <Pressable accessibilityLabel={describePayment(entry, meta)} accessibilityHint="Open transaction details"
+            onPress={() => openSummary(entry)} style={({ pressed }) => [styles.entryMain, pressed && styles.pressed]} accessibilityRole="button">
             <View style={[styles.categoryBadge, { backgroundColor: category ? category.color + '28' : colors.soft }]}>
               <Icon name={category ? categoryIcon(category.icon) : typeIcons[entry.classification]} size={21} color={colors.accent} />
             </View>
@@ -508,6 +526,7 @@ export default function App() {
   }
 
   function openTypeEditor() {
+    Keyboard.dismiss();
     setTypeName('');
     setTypeBase('owed');
     setAddingType(true);
@@ -533,7 +552,7 @@ export default function App() {
             chip(label, typeBase === value, () => setTypeBase(value as Classification), value, typeIcons[value as Classification]))}
         </View>
         <View style={styles.wrap}>
-          {button('Cancel', () => setAddingType(false))}
+          {button('Cancel', () => leaveDraft(!!typeName.trim() || typeBase !== 'owed', () => setAddingType(false)))}
           {button('Save type', () => { void run(async () => {
             const id = await ledger.saveType(typeName, typeBase);
             if (selectOnSave) chooseType(typeBase, id);
@@ -577,7 +596,6 @@ export default function App() {
     return <>
         {selectField('Transaction type', title, typeIcons[details.classification], () => openPicker('type'))}
         {details.classification === 'transfer' && <Text style={styles.small}>Use Transfer when you move money between your own accounts. It stays out of spending and income.</Text>}
-        {addingType && customTypeEditor(true)}
       </>;
   }
 
@@ -662,8 +680,31 @@ export default function App() {
     </>;
   }
 
+  function leaveEdit(entry: Entry, leave: () => void) {
+    const changed = amount !== String(entry.amountPaise / 100) || date !== dateKey(entry.time) ||
+      merchant !== (entry.merchant ?? '') || direction !== entry.direction ||
+      details.classification !== entry.classification || details.customTypeId !== entry.customTypeId ||
+      details.categoryId !== entry.categoryId || details.remember || details.purpose !== entry.purpose ||
+      details.tags !== entry.tags || details.notes !== entry.notes || (addingType && !!typeName) ||
+      shares.length !== entry.shares.length || shares.some((share, i) =>
+        share.name !== entry.shares[i].name || Math.round(Number(share.amount) * 100) !== entry.shares[i].paise);
+    leaveDraft(changed, leave);
+  }
+
   function goBack() {
     if (picker) { setPicker(null); return; }
+    if (sheet === 'categories' && categoryDraft) {
+      const saved = findCategory(categoryDraft.id);
+      const changed = categoryDraft.name !== (saved?.name ?? '') || categoryDraft.icon !== (saved?.icon ?? 'shape-outline') ||
+        categoryDraft.color !== (saved?.color ?? swatches[0]);
+      leaveDraft(changed, () => { Keyboard.dismiss(); setCategoryDraft(null); });
+      return;
+    }
+    if ((sheet === 'types' || sheet === 'manual' || sheet === 'details') && addingType) {
+      leaveDraft(!!typeName.trim() || typeBase !== 'owed', () => { Keyboard.dismiss(); setAddingType(false); });
+      return;
+    }
+    if (sheet === 'friend') { leaveDraft(!!friendName.trim(), closeSheet); return; }
     if (sheet === 'manual' || sheet === 'paste') {
       confirmDiscard(() => {
         if (sheet === 'manual' && initialDraft.current.name && person) { Keyboard.dismiss(); setSheet('person'); }
@@ -679,23 +720,24 @@ export default function App() {
         else if (person) setSheet('person');
         else closeSheet();
       };
-      if (amount !== initial.amount || date !== initial.date || repaymentName !== initial.name || repaymentNotes !== initial.notes) {
-        Alert.alert('Discard repayment changes?', 'Your changes have not been saved.', [
-          { text: 'Keep editing', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: leave },
-        ]);
-      } else leave();
+      leaveDraft(amount !== initial.amount || date !== initial.date || repaymentName !== initial.name ||
+        repaymentNotes !== initial.notes, leave);
       return;
     }
     if (sheet === 'split' && splitStart.current) {
       if (reviewSplit) { Keyboard.dismiss(); setReviewSplit(false); return; }
       const initial = splitStart.current;
-      setParticipants(initial.participants);
-      setEqualSplit(initial.equal);
-      Keyboard.dismiss();
-      setSheet(initial.origin);
-    } else if (sheet === 'details') {
-      Keyboard.dismiss();
-      setSheet('summary');
+      const changed = participants.length !== initial.participants.length || participants.some((row, i) =>
+        row.name !== initial.participants[i].name || (!equalSplit && row.amount !== initial.participants[i].amount)) ||
+        (splitting && equalSplit !== initial.equal);
+      leaveDraft(changed, () => {
+        setParticipants(initial.participants);
+        setEqualSplit(initial.equal);
+        Keyboard.dismiss();
+        setSheet(initial.origin);
+      });
+    } else if (sheet === 'details' && selectedEntry) {
+      leaveEdit(selectedEntry, () => { Keyboard.dismiss(); setSheet('summary'); });
     } else if (sheet === 'summary' && summaryFromPerson.current && person) {
       setSheet('person');
     } else closeSheet();
@@ -732,13 +774,14 @@ export default function App() {
         await refresh();
       }); }, true, busy || !friendName.trim(), 'account-plus-outline')}
     </>;
+    if ((sheet === 'manual' || sheet === 'details') && addingType) return customTypeEditor(true);
     if (sheet === 'manual' && (initialDraft.current.type === 'lent' || initialDraft.current.type === 'owed')) {
       const lending = details.classification === 'lent';
       const matches = people.filter(item => keyOf(item.name).includes(keyOf(merchant)) && keyOf(item.name) !== keyOf(merchant));
       return <>
         <Text style={styles.body}>{lending ? 'This increases what you will receive.' : 'This increases what you owe.'} Your spending stays the same.</Text>
         <Text style={styles.rowTitle}>Amount (₹)</Text>
-        <TextInput accessibilityLabel="Amount in rupees" autoFocus keyboardType="decimal-pad" style={[styles.input, styles.balanceAmount]}
+        <TextInput accessibilityLabel="Amount in rupees" autoFocus={!screenReader} keyboardType="decimal-pad" style={[styles.input, styles.balanceAmount]}
           placeholder="0" placeholderTextColor={colors.muted} value={amount} onChangeText={setAmount} onFocus={revealFocusedField} />
         {field(lending ? 'Lent to' : 'I owe', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); },
           { placeholder: 'Choose or enter a name' })}
@@ -759,7 +802,6 @@ export default function App() {
           onMerchant={value => { setMerchant(value); setDetails({ ...details, remember: false }); }}
           onCategory={categoryId => setDetails({ ...details, categoryId, remember: false })}
           onPicker={openPicker} onType={chooseType} typeOptions={<>
-            {addingType && customTypeEditor(true)}
             {details.classification === 'owed' && <Text style={styles.small}>This amount stays out of spending.</Text>}
             {details.classification === 'transfer' && <>
               <Text style={styles.small}>Move money between your accounts without affecting income or spending.</Text>
@@ -801,7 +843,7 @@ export default function App() {
     );
     if (sheet === 'details' && currentEntry) return (
       <>
-        {field('Name or payee', merchant, setMerchant)}
+        {field('Name or payee', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); })}
         {field('Amount (₹)', amount, setAmount, { numeric: true })}
         {dateField()}
         {!!(currentEntry.bank || currentEntry.account || currentEntry.reference) &&
@@ -816,7 +858,7 @@ export default function App() {
         {detailFields(Boolean(merchant.trim()) && currentEntry.kind === 'payment')}
         {!splitting && !currentEntry.splitPaise && people.some(item => (currentEntry.direction === 'credit' ? item.receivable : item.payable) >= currentEntry.amountPaise) && currentEntry.kind === 'payment' && currentEntry.status === 'posted' &&
           !currentEntry.reversed && !currentEntry.review &&
-          button(currentEntry.direction === 'credit' ? 'Link to money they owed you' : 'Link to money you owed', () => openRepayment(currentEntry), false, busy, 'cash-check')}
+          button(currentEntry.direction === 'credit' ? 'Link to money they owed you' : 'Link to money you owed', () => leaveEdit(currentEntry, () => openRepayment(currentEntry)), false, busy, 'cash-check')}
         {button('Delete transaction', () => removeEntry(currentEntry), false, busy, 'trash-can-outline')}
       </>
     );
@@ -872,7 +914,7 @@ export default function App() {
     }
     if (sheet === 'types') return (
       <>
-        {customTypes.map(type => (
+        {!addingType && customTypes.map(type => (
           <View key={type.id} style={[styles.split, styles.panel]}>
             <View style={styles.iconLabel}>
               <Icon name={typeIcons[type.classification]} size={22} color={colors.accent} />
@@ -886,17 +928,18 @@ export default function App() {
     );
     if (sheet === 'categories' && categoryDraft) return (
       <>
-        {button('All categories', () => { Keyboard.dismiss(); setCategoryDraft(null); }, false, false, 'arrow-left')}
         {field('Category name', categoryDraft.name, name => setCategoryDraft({ ...categoryDraft, name }))}
         <View style={styles.wrap}>
           {swatches.map((color, index) => (
-            <Pressable key={color} accessibilityRole="button" accessibilityLabel={`Category color ${index + 1}`}
+            <Pressable key={color} accessibilityRole="button" accessibilityLabel={swatchNames[index]}
               accessibilityState={{ selected: categoryDraft.color === color }} onPress={() => setCategoryDraft({ ...categoryDraft, color })}
-              style={[styles.swatch, { backgroundColor: color, borderColor: categoryDraft.color === color ? colors.text : color }]} />
+              style={[styles.swatch, { backgroundColor: color, borderColor: categoryDraft.color === color ? colors.text : color }]}>
+              {categoryDraft.color === color && <Icon name="check" size={22} color="#FFFFFF" />}
+            </Pressable>
           ))}
         </View>
         {field('Find a category icon', iconQuery, setIconQuery, { placeholder: 'e.g. Dining, taxi, sports' })}
-        <Text style={styles.small}>Selected · {categoryIcons.find(([, icon]) => icon === categoryDraft.icon)?.[0] ?? 'General'}</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.small}>Selected · {categoryIcons.find(([, icon]) => icon === categoryDraft.icon)?.[0] ?? 'General'}</Text>
         {!iconChoices.length && <Text style={styles.small}>No matching icons. Try another word.</Text>}
         <View style={styles.wrap}>
           {iconChoices.map(([label, icon]) => (
@@ -935,7 +978,7 @@ export default function App() {
               </View>
               <Text style={styles.rowTitle}>{category.name}</Text>
             </View>
-            {button('Edit', () => { setIconQuery(''); setCategoryDraft(category); }, false, false, 'pencil-outline')}
+            {button('Edit', () => { setIconQuery(''); setCategoryDraft(category); }, false, false, 'pencil-outline', 'Edit ' + category.name)}
           </View>
         ))}
         {button('Add category', () => { setIconQuery(''); setCategoryDraft({ id: 0, name: '', color: swatches[0], icon: 'shape-outline' }); }, false, false, 'plus')}
@@ -1011,11 +1054,24 @@ export default function App() {
     </BottomSheet>;
   }
 
-  const showBack = sheet === 'split' || sheet === 'details' || sheet === 'repayment' ||
+  const showBack = (sheet === 'categories' && !!categoryDraft) || ((sheet === 'types' || sheet === 'manual') && addingType) || sheet === 'split' || sheet === 'details' || sheet === 'repayment' ||
     (sheet === 'summary' && summaryFromPerson.current) || (sheet === 'manual' && !!initialDraft.current.name);
-  const sheetTitle = sheet === 'summary' ? 'Transaction details' : sheet === 'split' ? (reviewSplit ? 'Review shares' : 'Choose people') : sheet === 'friend' ? 'Add friend' : sheet === 'manual' ? (initialDraft.current.type === 'expense' ? 'Add transaction' : classifications[initialDraft.current.type]) : sheet === 'paste' ? 'Paste payment message' :
-    sheet === 'details' ? 'Edit transaction' : sheet === 'person' ? personName : sheet === 'repayment' ? (linkedPayment ? 'Link repayment' : repaymentEntry ? 'Edit repayment' : 'Record repayment') : sheet === 'categories' ? 'Categories' :
-    sheet === 'types' ? 'Custom transaction types' : sheet === 'csv' ? 'CSV import preview' : 'Month sync preview';
+  const titles: Record<NonNullable<Sheet>, string> = {
+    summary: 'Transaction details',
+    split: reviewSplit ? 'Review shares' : 'Choose people',
+    friend: 'Add friend',
+    manual: initialDraft.current.type === 'expense' ? 'Add transaction' : classifications[initialDraft.current.type],
+    paste: 'Paste payment message',
+    details: 'Edit transaction',
+    person: personName,
+    repayment: linkedPayment ? 'Link repayment' : repaymentEntry ? 'Edit repayment' : 'Record repayment',
+    categories: categoryDraft ? (categoryDraft.id ? 'Edit category' : 'Add category') : 'Categories',
+    types: 'Custom transaction types',
+    csv: 'CSV import preview',
+    scan: 'Month sync preview',
+  };
+  const editingType = addingType && (sheet === 'manual' || sheet === 'details' || sheet === 'types');
+  const sheetTitle = editingType ? 'Add transaction type' : sheet ? titles[sheet] : '';
 
   return (
     <ThemeContext.Provider value={theme}>
@@ -1024,12 +1080,13 @@ export default function App() {
         <StatusBar barStyle={night ? 'light-content' : 'dark-content'} />
         <TopBar tab={tab} onSettings={() => { previousTab.current = tab; setTab('Settings'); }}
           onBack={() => setTab(previousTab.current)} />
+        <Transition key={tab} fill>
         {tab === 'Activity' ? (
           <Activity data={data} month={month} onMonth={setMonth} filters={activityFilters} onChange={setActivityFilters}
             loading={loadedMonth !== month} error={error} retry={() => { void refresh(); }} onOpen={openSummary} />
         ) : (
         <ScrollView key={tab} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-          {!!error && <Text style={styles.error}>{error}</Text>}
+          {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {tab === 'Insights' && <MonthPicker month={month} onChange={setMonth} />}
           {loadedMonth !== month && tab !== 'Settings' && tab !== 'People' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
           {tab === 'Home' && (
@@ -1075,9 +1132,10 @@ export default function App() {
           )}
         </ScrollView>
         )}
+        </Transition>
         <Navigation tab={tab} onSelect={setTab} onAdd={() => openManual()} onHeight={setNavHeight} />
-        <Toast config={{ ledger: ({ text1, props }) => <View style={[styles.notice, styles.split]}>
-          <Text accessibilityLiveRegion="polite" style={[styles.rowTitle, styles.grow]}>{text1}</Text>
+        <Toast animationConfig={{ type: 'timing', duration: reduceMotion ? 0 : 180 }} config={{ ledger: ({ text1, props }) => <View style={[styles.notice, styles.split]}>
+          <Text accessibilityLiveRegion={screenReader ? 'none' : 'polite'} style={[styles.rowTitle, styles.grow]}>{text1}</Text>
           {props.undo && button('Undo', () => { void run(async () => {
             await ledger.undo(props.undo);
             showNotice('Change undone.');
@@ -1085,27 +1143,27 @@ export default function App() {
           }); }, false, busy, 'undo-variant')}
           {button('', () => Toast.hide(), false, false, 'close', 'Dismiss')}
         </View> }} />
-        <Modal visible={sheet !== null} animationType="slide" onRequestClose={() => { if (!busy) goBack(); }}>
+        <Modal visible={sheet !== null} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={() => { if (!busy) goBack(); }}>
           <GestureHandlerRootView style={styles.grow}><SafeAreaProvider>
             <SafeAreaView style={styles.root}>
               <View style={styles.grow} importantForAccessibility={picker ? 'no-hide-descendants' : 'auto'}>
               <View style={styles.sheetHeader}>
-                <Text style={styles.heading}>{sheetTitle}</Text>
+                <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{sheetTitle}</Text>
                 {button('', goBack, false, busy, showBack ? 'arrow-left' : 'close', showBack ? 'Back' : 'Close')}
               </View>
-              <ScrollView key={sheet === 'categories' && categoryDraft ? 'category-editor' : sheet === 'split' && reviewSplit ? 'review-shares' : sheet} ref={formScroll} style={styles.grow}
+              <ScrollView key={editingType ? 'create-type' : sheet === 'categories' && categoryDraft ? 'category-editor' : sheet === 'split' && reviewSplit ? 'review-shares' : sheet} ref={formScroll} style={styles.grow}
                 onScroll={event => { formOffset.current = event.nativeEvent.contentOffset.y; }}
                 scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
                 contentContainerStyle={styles.sheetContent}>
                 {sheetBody()}
               </ScrollView>
-              {sheet === 'manual' && <View style={styles.formActions}>
+              {sheet === 'manual' && !addingType && <View style={styles.formActions}>
                 {button(details.classification === 'owed' ? 'Save amount owed' : details.classification === 'lent' ? 'Save amount lent' :
                   details.classification === 'expense' ? 'Save expense' : details.classification === 'income' ? 'Save income' : 'Save transaction',
                   () => { void run(saveManual); }, true, busy || addingType || !merchant.trim() || !amount.trim(), 'check')}
               </View>}
-              {sheet === 'details' && currentEntry && <View style={styles.formActions}>
-                {button('Save changes', () => { void run(() => saveEdit(currentEntry)); }, true, busy, 'check')}
+              {sheet === 'details' && !addingType && currentEntry && <View style={styles.formActions}>
+                {button('Save changes', () => { void run(() => saveEdit(currentEntry)); }, true, busy || addingType, 'check')}
               </View>}
               {sheet === 'repayment' && <View style={styles.formActions}>
                 {!!repaymentError && <Text accessibilityLiveRegion="polite" style={styles.error}>{repaymentError}</Text>}

@@ -10,7 +10,7 @@ import { useTheme } from './theme';
 export function ActivityOptions({ filters, categories, month, close, apply }: {
   filters: Filters; categories: Category[]; month: string; close: () => void; apply: (filters: Filters) => void;
 }) {
-  const { colors, styles } = useTheme();
+  const { colors, styles, reduceMotion } = useTheme();
   const [draft, setDraft] = useState(filters);
   const error = validRange(draft);
   function change(values: Partial<Filters>) {
@@ -38,7 +38,7 @@ export function ActivityOptions({ filters, categories, month, close, apply }: {
       accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.muted}
       keyboardType={field === 'person' ? 'default' : 'decimal-pad'} onChangeText={value => change({ [field]: value })} />;
   }
-  return <Modal animationType="slide" onRequestClose={close}>
+  return <Modal animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close}>
     <SafeAreaProvider><SafeAreaView style={styles.root}>
       <View style={styles.sheetHeader}>
         <Text accessibilityRole="header" style={styles.heading}>Filter activity</Text>

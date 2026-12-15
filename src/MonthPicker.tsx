@@ -5,7 +5,7 @@ import { dateKey, monthLabel, moveMonth } from './ledger';
 import { useTheme } from './theme';
 
 export function MonthPicker({ month, onChange }: { month: string; onChange: (key: string) => void }) {
-  const { colors, styles } = useTheme();
+  const { colors, styles, reduceMotion } = useTheme();
   const [year, setYear] = useState<number>();
   const current = dateKey(Date.now()).slice(0, 7);
   const close = () => setYear(undefined);
@@ -18,7 +18,7 @@ export function MonthPicker({ month, onChange }: { month: string; onChange: (key
       : (unit === 'month' ? month <= '1000-01' : year === 1000);
     const delta = next ? 1 : -1;
     return <Pressable accessibilityRole="button" accessibilityLabel={(next ? 'Next ' : 'Previous ') + unit}
-      disabled={disabled} style={[styles.iconButton, disabled && styles.disabled]}
+      accessibilityState={{ disabled }} disabled={disabled} style={[styles.iconButton, disabled && styles.disabled]}
       onPress={() => unit === 'month' ? choose(moveMonth(month, delta)) : setYear(Number(year) + delta)}>
       <Icon name={next ? 'chevron-right' : 'chevron-left'} size={24} color={colors.text} />
     </Pressable>;
@@ -30,13 +30,13 @@ export function MonthPicker({ month, onChange }: { month: string; onChange: (key
       <Icon name="chevron-down" size={20} color={colors.accent} />
     </Pressable>
     <View style={local.arrows}>{arrow(false, 'month')}{arrow(true, 'month')}</View>
-    {year !== undefined && <Modal transparent animationType="fade" onRequestClose={close}>
+    {year !== undefined && <Modal transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={close}>
       <View style={local.overlay}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close calendar" onPress={close} style={StyleSheet.absoluteFill} />
         <View style={[styles.panel, local.dialog]}>
           <ScrollView>
             <View style={styles.split}>
-              {arrow(false, 'year')}<Text style={styles.heading}>{year}</Text>{arrow(true, 'year')}
+              {arrow(false, 'year')}<Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.heading}>{year}</Text>{arrow(true, 'year')}
             </View>
             <View style={local.grid}>
               {Array.from({ length: 12 }, (_, i) => {

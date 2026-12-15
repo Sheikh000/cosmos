@@ -19,7 +19,7 @@ export function TopBar({ tab, onSettings, onBack }: {
       {tab === 'Home' && <Image source={mark} style={styles.brandMark} accessible={false} />}
       {tab === 'Settings' && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack}
         style={styles.iconButton}><Icon name="arrow-left" size={24} color={colors.text} /></Pressable>}
-      <Text accessibilityRole="header" style={tab === 'Home' ? styles.wordmark : styles.pageTitle}>
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={tab === 'Home' ? styles.wordmark : styles.pageTitle}>
         {tab === 'Home' ? 'Cosmos' : tab}
       </Text>
     </View>
@@ -40,10 +40,10 @@ export function Navigation({ tab, onSelect, onAdd, onHeight }: {
         style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
         <Icon name="plus" size={30} color={colors.accentText} />
       </Pressable> :
-      <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: item === tab }}
-        onPress={() => onSelect(item)} style={[styles.navButton, item === tab && styles.navActive]}>
+      <Pressable key={item} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: item === tab }}
+        onPress={() => onSelect(item)} style={({ pressed }) => [styles.navButton, item === tab && styles.navActive, pressed && styles.pressed]}>
         <Icon name={icons[item]} size={23} color={item === tab ? colors.accent : colors.muted} />
-        <Text style={[styles.navText, item === tab && styles.accent]}>{item}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.navText, item === tab && styles.accent]}>{item}</Text>
       </Pressable>)}
   </View>;
 }
