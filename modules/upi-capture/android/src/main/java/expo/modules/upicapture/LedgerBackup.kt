@@ -26,7 +26,8 @@ import org.json.JSONObject
 
 // Only values cross the file boundary. SQL identifiers always come from this app's schema.
 private val tables = listOf("categories", "transaction_types", "friends", "transactions",
-  "rules", "payment_matches", "parsing_patterns", "source_events", "expense_groups", "group_events")
+  "rules", "payment_matches", "parsing_patterns", "source_events", "expense_groups", "group_events",
+  "recovery", "monthly_expenses", "monthly_payments")
 private const val FORMAT = "COSMOS-1"
 private const val LIMIT = 16 * 1024 * 1024
 private const val TOO_LARGE = "This backup exceeds the 16 MB limit."
@@ -127,7 +128,7 @@ private fun unpack(context: Context, db: SupportSQLiteDatabase, bytes: ByteArray
   val input = DataInputStream(bytes.inputStream())
   require(input.text() == context.packageName) { "Choose a backup from the same Cosmos app variant." }
   val version = input.readInt()
-  require(version == db.version || version == 10 || version == 9) { "This backup needs a different Cosmos database version." }
+  require(version in 9..db.version) { "This backup needs a different Cosmos database version." }
   val prefs = JSONObject(input.text())
   require(prefs.getString("theme") in setOf("light", "dark", "system"))
   prefs.getBoolean("hidden")
@@ -137,7 +138,12 @@ private fun unpack(context: Context, db: SupportSQLiteDatabase, bytes: ByteArray
   }
   db.execSQL("DELETE FROM contact_links")
   for (table in tables.asReversed()) db.execSQL("DELETE FROM `$table`")
-  for (table in if (version == 9) tables.dropLast(2) else tables) {
+  val included = when (version) {
+    9 -> tables.dropLast(5)
+    10, 11 -> tables.dropLast(3)
+    else -> tables
+  }
+  for (table in included) {
     val columns = db.columns(table)
     require(input.text() == table && input.text() == columns)
     val slots = columns.split(',').map { "?" }
@@ -230,6 +236,19 @@ internal class LedgerBackup(private val context: Context) {
           }
         }
         dao.paymentMatches().forEach { directory.account(it.friendId) }
+        val reminders = dao.monthly()
+        val paid = dao.usedPayments().toSet()
+        for (plan in reminders) {
+          require(plan.seed in paid && plan.name.isNotBlank() && plan.paise in 1..9007199254740991L)
+          require(plan.anchor in 1..31 && LocalDate.parse(plan.due).toString() == plan.due)
+        }
+        for (id in paid) requireNotNull(dao.entry(id))
+        for (row in dao.recovery()) {
+          val deleted = requireNotNull(dao.entry(row.entryId))
+          require(deleted.deleted && deleted.visibleAmount in 1..9007199254740991L)
+          directory.display(deleted)
+          directory.effects(deleted.copy(deleted = false))
+        }
         dao.exportEntries().forEach {
           require(it.visibleAmount in 1..9007199254740991L && it.splitPaise in 0L until it.visibleAmount)
           require(it.visibleDirection in setOf("credit", "debit"))

@@ -22,9 +22,10 @@ interface Props {
   onActivity: (type: 'review' | 'all' | 'uncategorized') => void;
   onInsights: () => void;
   children: ReactNode;
+  dueReminder?: ReactNode;
 }
 
-export function Home({ month, entries, people, receive, pay, reviews, onMonth, onPeople, onActivity, onInsights, children }: Props) {
+export function Home({ month, entries, people, receive, pay, reviews, onMonth, onPeople, onActivity, onInsights, dueReminder, children }: Props) {
   const { styles, colors, money, night, screenReader } = useTheme();
   const nextReminder = people.filter(person => !person.archived && person.reminder && (person.receivable || person.payable))
     .sort((a, b) => a.reminder.localeCompare(b.reminder))[0];
@@ -120,6 +121,7 @@ export function Home({ month, entries, people, receive, pay, reviews, onMonth, o
       </Text>
       <Icon name="chevron-right" color={colors.warning} size={20} />
     </Pressable>}
+    {dueReminder}
     <View style={styles.split}>
       <Text accessibilityRole="header" style={styles.heading}>Recent activity</Text>
       {entries.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="See all transactions" style={styles.iconButton} onPress={() => onActivity('all')}>

@@ -2,6 +2,12 @@
 
 Keep everyday tasks quick. Add a control when it saves a step, prevents a mistake or makes the next action clearer.
 
+## Daily use — implemented, awaiting Android verification
+
+- [x] **SMS review.** Settings → SMS & Automation keeps automatic capture optional. Manual sync previews individual payments and updates, with selection and a last-sync summary. No startup prompt.
+- [x] **Monthly expenses.** Start from a completed, unshared expense. Confirm an existing payment, record a payment today, skip a month or stop. Only show a Home shortcut when due.
+- [x] **Recently deleted.** Recover explicit deletions for 30 days from Settings. Keep immediate undo and duplicate protection. Include recovery windows and monthly schedules in encrypted backups.
+
 ## Implemented — awaiting Android verification
 
 - [x] **Offline backup and restore.** Create a password-encrypted file in Settings → Your data. Preview the replacement before restoring. Keep CSV for merging records.
@@ -28,6 +34,11 @@ Keep everyday tasks quick. Add a control when it saves a step, prevents a mistak
 
 ## Verify with approval
 
+- [ ] Upgrade both variants from Room 11 to 12. Restore backups from 9–12. Check monthly reminders, used payments, recovery expiry and unchanged CSV behaviour.
+- [ ] Review a synthetic SMS month with mixed selections, no matches, status updates, reversals, repeated alerts and an incoming SMS during review. Check denied access, capture off, privacy and absence of SMS controls in the manual build.
+- [ ] Verify monthly dates across February and month-end, links to existing SMS payments, skipped months, stopping and concurrent capture. Confirm no unapproved entries.
+- [ ] Delete, undo, restore and permanently remove expenses, repayments and splits. Check balance validation, duplicate protection, 30-day expiry and same-name friends.
+
 - [ ] Upgrade both variants from Room 10 to 11. Check contact picker cancellation, manual creation, duplicate names and numbers, merged profiles, rename, change, deletion, unlinking, permission denial and revocation.
 - [ ] Check large lists with search, keyboard, Back and TalkBack. Verify selected IDs, group members, loan amounts and splits survive contact selection. Check payment suggestions never record a payment automatically.
 - [ ] Confirm CSV and backups omit device contact links. Restore version 9, 10 and 11 backups and confirm names and financial history survive while contacts require relinking.
@@ -39,13 +50,14 @@ Keep everyday tasks quick. Add a control when it saves a step, prevents a mistak
 - [ ] Check a ₹900 bill split three ways, ₹100 divided into three shares with a spare paisa, a custom split, a payer outside the participants, a friend paying for you, and a bill entirely between other members.
 - [ ] Check partial and full settlements, overpayment rejection and a chain of debts. Confirm group and direct balances stay separate and personal spending is counted once.
 
-## Deprioritised
+## Good to have
 
 Revisit these only when a recurring problem justifies the added complexity.
 
-- Advanced analytics, spending calendars, subscription detection and recurring expense automation.
+- Backup reminders and last successful backup time, device authentication and budget carry-forward.
+- Monthly comparisons, advanced analytics, spending calendars and subscription detection.
 - Category budgets, daily spending targets and extra financial reports.
 - Custom friend photos, extra icons and personalisation options.
 - Long-press menus, haptics, decorative animations and illustrated empty states.
 - Multiple payers per bill, percentage or weighted splits, opt-in debt simplification with participants’ agreement, and online group sync.
-- Extra management screens for templates, saved searches, bulk edits, deleted items and bill-specific repayments.
+- Extra management screens for templates, saved searches, bulk edits and bill-specific repayments.

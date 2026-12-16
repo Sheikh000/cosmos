@@ -7,9 +7,13 @@ import android.provider.Telephony
 import android.util.Log
 import java.util.concurrent.Executors
 
+internal fun Context.smsPreferences() = getSharedPreferences("sms", Context.MODE_PRIVATE)
+
 class UpiSmsReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+    // Older installs captured whenever Android granted RECEIVE_SMS.
+    if (!context.smsPreferences().getBoolean("capture", true)) return
     val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
     val first = messages.firstOrNull() ?: return
     val text = messages.joinToString("") { it.messageBody.orEmpty() }

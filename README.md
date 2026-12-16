@@ -40,9 +40,9 @@ If Linux detects the phone over USB but ADB lists no device, restart the SDK's A
 
 ## Test on-device
 
-1. Install the SMS build on your Android 12+ phone. Tap the gear, then open **Automation → Automatic SMS capture → Enable capture**. The installer and phone must allow Android's restricted SMS permissions.
+1. Install the SMS build on your Android 12+ phone. Tap the gear, then turn on **SMS & Automation → Automatic SMS capture**. The installer and phone must allow Android's restricted SMS permissions. Use **SMS permissions** to manage Android access.
 2. Send a small UPI payment, open Home, and check the amount, date, payee, and reference. Try one payment when Cosmos is in the background.
-3. In **Settings → Import past messages**, select the month and choose **Preview messages**. Grant SMS history access, review the scan, and apply it. Check the same month a second time to verify that replay does not add a duplicate.
+3. In **Settings → SMS & Automation → Sync transactions**, select the month and choose **Sync now**. Grant history access, deselect unwanted alerts and import the selection. Skipped alerts remain eligible for later scans. Check the last sync time and count. Turn automatic capture off and repeat the sync to verify that manual sync works independently and skips duplicates.
 4. Use the center **+** to record a transaction with a payee, amount, category, and optional notes. Use **I owe money** in Friends to log an amount owed separately from spending. **Settings → Custom transaction types → Add custom type** creates a reusable label with an existing accounting treatment. Under **Notes and more**, turn on **Remember payee category** to save a rule. Check **Settings → Payee rules** to change or remove it. Verify that existing payments keep their categories.
 5. Test a missed alert with **+ → Paste payment message → Read message**. Correct the fields if needed. Eligible new formats can be remembered. A month scan can try the saved format on past messages.
 
@@ -74,6 +74,14 @@ Home shows expenses for the selected month and all outstanding amounts to collec
 
 Use **Settings → Your data** to export all months or to import a Cosmos CSV through Android's local file picker. Import previews new entries, duplicates, and unreadable rows before applying changes. It adds entries without replacing the existing ledger and includes loans, repayments, categories, and notes. For an edited CSV, keep the original column headings and ISO dates (YYYY-MM-DD). Older Cosmos CSVs with Date, Amount INR and Direction remain importable, including one-friend splits. Keep the friend and match rows, Friend ID, Share IDs and Parent ID columns together when editing an export. Share IDs follow the order of shares. Existing local profiles and saved matches take precedence. New IDs stay separate even when names match. Older rows with ambiguous or missing friend references are skipped and counted in the preview. Learned formats and category rules stay on the device. To retain all app data, install updates over the same variant signed with the same key. Uninstalling or clearing app storage erases the local ledger.
 
+## Monthly expenses and recently deleted
+
+Open a completed, unshared expense with a payee and choose **Repeat monthly**. The first due date is one month after that payment. Short months use the last available day. Home shows a shortcut when a payment is due. See all reminders in **Settings → Monthly expenses**.
+
+Choose an existing payment or confirm a new expense dated today. Suggestions include unshared expenses of the same amount within seven days of the due date or paid today. Check the payee before linking. Skipping or stopping a reminder leaves recorded payments unchanged. Automatic SMS capture works independently.
+
+**Settings → Recently deleted** offers 30 days to restore transactions deleted since the upgrade. Permanent deletion closes recovery immediately. Cosmos retains payment records for duplicate protection. Older deletions and undone additions do not enter recovery.
+
 ## Offline Groups
 
 Open **Friends → Groups → New group**. You’re included automatically. Select existing friends or type a new name and tap **Add**. Open the member balances in a group to add more people. All records stay on your device. Members receive no messages or updates.
@@ -92,7 +100,7 @@ Both encrypted backups and CSV include groups. CSV keeps original transactions a
 
 In **Settings → Your data → Backup and restore**, choose **Create backup**. Confirm a password of at least 10 characters and save the encrypted `.cosmos` file with Android’s local file picker. Keep a copy outside the app and keep the password separately. Cosmos cannot reset it.
 
-The backup includes groups, group members, expenses, settlements, the complete ledger, original and edited values, deleted records used for duplicate protection, friends and linked accounts, reminders, matches, categories, custom types, rules, learned payment formats, budgets, theme and amount visibility. Android permissions, calendar events and temporary undo actions stay outside the backup. The current format supports up to 16 MiB of unencrypted ledger data and requires the same Cosmos variant. This release accepts database versions 9, 10 and 11. Phone contact lookup keys and selected numbers are excluded from CSV and backups. Saved profile names and existing payment details remain in exports. Restore clears device-specific contact links, so relink them afterwards. Restoring a version 9 backup replaces current groups with an empty group list.
+The backup includes groups, group members, expenses, settlements, the complete ledger, original and edited values, deleted records used for duplicate protection, friends and linked accounts, reminders, matches, categories, custom types, rules, learned payment formats, budgets, theme and amount visibility. Android permissions, calendar events and temporary undo actions stay outside the backup. The current format supports up to 16 MiB of unencrypted ledger data and requires the same Cosmos variant. This release accepts database versions 9 through 12. Version 12 adds monthly reminders and deletion recovery deadlines. Earlier backups restore without those features’ data. Phone contact lookup keys and selected numbers are excluded from CSV and backups. Saved profile names and existing payment details remain in exports. Restore clears device-specific contact links, so relink them afterwards. Restoring a version 9 backup replaces current groups with an empty group list.
 
 Choose **Restore backup**, enter the password and select the file. Check the date and transaction counts before confirming. Restoring replaces all current records and preferences, including changes since that backup. Save a fresh backup first if you might need those changes. If a payment arrives during preview, preview the file again. Use CSV import to add entries while keeping the current ledger.
 

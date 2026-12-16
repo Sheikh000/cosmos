@@ -9,7 +9,7 @@ import BottomSheet, { BottomSheetBackdrop, BottomSheetScrollView } from '@gorhom
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  classifications, countsAsSpending, dateKey, ledger, monthLabel,
+  classifications, countsAsSpending, dateKey, ledger,
   type Category, type Classification, type Coverage, type CsvPreview, type Direction, type GroupDebt, type GroupDraft, type Entry, type EntryDetails, type Payment, type PersonBalance, type Scan, type Snapshot,
 } from './ledger';
 import { TransactionRow } from './TransactionRow';
@@ -19,6 +19,7 @@ import { groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
+import { DeletedList, MonthlyList, SmsReview } from './ReviewLists';
 import { ContactButton, ContactContext, useContacts } from './ContactActions';
 import { FriendChoices, FriendPicker, hasFullName, ownsId, selectedId } from './FriendPicker';
 import { People, PersonDetails } from './People';
@@ -38,7 +39,7 @@ import { Backup } from './Backup';
 import { ThemeContext, useAppTheme } from './theme';
 import { Navigation, TopBar, type Tab } from './Navigation';
 
-type Sheet = 'summary' | 'split' | 'friend' | 'manual' | 'paste' | 'details' | 'person' | 'repayment' | 'categories' | 'types' | 'scan' | 'csv' | 'backup' | 'restore' | 'newGroup' | 'members' | 'groupExpense' | 'groupSettlement' | null;
+type Sheet = 'summary' | 'split' | 'friend' | 'manual' | 'paste' | 'details' | 'person' | 'repayment' | 'categories' | 'types' | 'scan' | 'csv' | 'backup' | 'restore' | 'newGroup' | 'members' | 'groupExpense' | 'groupSettlement' | 'monthly' | 'deleted' | null;
 
 const typeIcons: Record<Classification, IconName> = {
   expense: 'arrow-top-right',
@@ -53,7 +54,7 @@ const emptyDetails: EntryDetails = {
   purpose: '', notes: '', tags: '', remember: false,
 };
 
-const emptySnapshot: Snapshot = { groups: [], entries: [], categories: [], types: [], people: [], patterns: [], rules: [] };
+const emptySnapshot: Snapshot = { monthly: [], recovery: [], groups: [], entries: [], categories: [], types: [], people: [], patterns: [], rules: [] };
 const amountPattern = /^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?$/;
 const swatchNames = ['Terracotta', 'Blue', 'Green', 'Ochre', 'Rose', 'Teal', 'Purple', 'Grey'];
 const swatches = ['#D98358', '#5279AE', '#648660', '#A27A49', '#A06684', '#548D83', '#806EB0', '#74847B'];
@@ -91,7 +92,9 @@ export default function App() {
   const [month, setMonth] = useState(dateKey(Date.now()).slice(0, 7));
   const [data, setData] = useState<Snapshot>(emptySnapshot);
   const [loadedMonth, setLoadedMonth] = useState<string>();
-  const [coverage, setCoverage] = useState<Coverage>({ smsBuild: false, contacts: false, receive: false, read: false });
+  const [coverage, setCoverage] = useState<Coverage>({
+    smsBuild: false, contacts: false, receive: false, read: false, capture: false, lastSync: null,
+  });
   const [sheet, setSheet] = useState<Sheet>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [groupId, setGroupId] = useState('');
@@ -293,6 +296,7 @@ export default function App() {
   }
 
   function closeSheet() {
+    if (sheet === 'scan') setScan(undefined);
     Keyboard.dismiss();
     setPicker(null);
     setSheet(null);
@@ -368,7 +372,7 @@ export default function App() {
       },
     );
     await refresh();
-    if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+    if (result !== PermissionsAndroid.RESULTS.GRANTED) {
       Alert.alert('SMS access unavailable', 'Check app permissions in Android Settings. Some installers restrict SMS access.', [
         { text: 'Cancel' }, { text: 'Open settings', onPress: () => { void Linking.openSettings(); } },
       ]);
@@ -493,13 +497,15 @@ export default function App() {
       { text: 'Delete', style: 'destructive', onPress: () => { void run(async () => {
         const token = await ledger.deleteEntry(entry.id);
         closeSheet();
-        showNotice('Transaction deleted.', token);
+        showNotice('Deleted. Recover in Settings for 30 days.', token);
         await refresh();
       }); } },
     ]);
   }
 
   const entries = loadedMonth === month ? data.entries : [];
+  const today = dateKey(Date.now());
+  const dueCount = data.monthly.filter(item => item.due <= today).length;
   const people = data.people ?? [];
   const lentBalance = people.reduce((total, item) => total + Math.max(0, item.receivable), 0);
   const owedBalance = people.reduce((total, item) => total + Math.max(0, item.payable), 0);
@@ -903,6 +909,16 @@ export default function App() {
     if (sheet === 'summary' && currentEntry) return (
       <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => revealForEdit(() => edit(currentEntry))}
         split={() => revealForEdit(() => edit(currentEntry, 'split'))}>
+        {countsAsSpending(currentEntry) && !currentEntry.groupId && !currentEntry.splitPaise && !!currentEntry.merchant &&
+          (data.monthly.some(plan => plan.seed === currentEntry.id || (plan.name === currentEntry.merchant && plan.paise === currentEntry.amountPaise))
+            ? button('Monthly expenses', () => setSheet('monthly'), false, busy, 'repeat')
+            : button('Repeat monthly', () => Alert.alert('Repeat monthly?', 'Remind me each month starting one month after this payment. No expense is added automatically.', [
+              { text: 'Cancel', style: 'cancel' }, { text: 'Repeat monthly', onPress: () => { void run(async () => {
+                await ledger.startMonthly(currentEntry.id);
+                await refresh();
+                setSheet('monthly');
+              }); } },
+            ]), false, busy, 'repeat'))}
         <PaymentSuggestions key={currentEntry.id} entry={currentEntry} people={people} busy={busy}
           review={(action, friend) => revealForEdit(() => reviewPayment(currentEntry, action, friend))}
           remember={change => { void run(async () => {
@@ -1182,20 +1198,6 @@ export default function App() {
         {button('Import CSV', () => { void run(() => applyCsv(csv)); }, true, busy || csv.added + csv.profiles + csv.matches + csv.groups + csv.events === 0, 'database-import-outline')}
       </>
     );
-    if (sheet === 'scan' && scan) return (
-      <>
-        <Text style={styles.heroAmount}>{scan.newCount}</Text>
-        <Text style={styles.rowTitle}>New transactions estimated</Text>
-        <Text style={styles.body}>{scan.checked} SMS checked in {monthLabel(month)}. {scan.matched} payment alerts matched.</Text>
-        {scan.unparsed > 0 && <Text style={styles.body}>{scan.unparsed} possible UPI alerts could not be read. You can paste one to recover it.</Text>}
-        {button('Apply scan', () => { void run(async () => {
-          const imported = await ledger.importMonth(scan.token);
-          setSheet(null);
-          showNotice(imported === 1 ? '1 transaction added.' : `${imported} transactions added.`);
-          await refresh();
-        }); }, true, busy || scan.matched === 0)}
-      </>
-    );
     return null;
   }
 
@@ -1255,7 +1257,7 @@ export default function App() {
     backup: 'Create backup',
     restore: 'Restore backup',
     csv: 'CSV import preview',
-    scan: 'Month sync preview',
+    scan: 'Review SMS payments', deleted: 'Recently deleted', monthly: 'Monthly expenses',
   };
   const contacts = useContacts({ people, busy, run, refresh, allowed: coverage.contacts,
     open: id => { setPersonId(id); setSheet('person'); } });
@@ -1286,6 +1288,8 @@ export default function App() {
           {tab === 'Home' && (
             <Home key={month} month={month} entries={entries} people={people} receive={lentBalance + groupTotals.receive} pay={owedBalance + groupTotals.pay}
               reviews={reviewCount} onMonth={setMonth} onPeople={() => { setGroupId(''); setGroupsOpen(!lentBalance && !owedBalance && !!groups.length); setTab('Friends'); }} onInsights={() => setTab('Insights')}
+              dueReminder={dueCount > 0 && month === today.slice(0, 7) && button(dueCount === 1 ? '1 monthly expense due' : dueCount + ' monthly expenses due',
+                () => setSheet('monthly'), false, busy, 'repeat')}
               onActivity={type => { setActivityFilters({ ...defaults, type }); setTab('Activity'); }}>
               {entries.length ? <View style={styles.recentList}>{rows(entries.slice(0, 5))}</View> :
                 emptyState('receipt-text-outline', 'No transactions this month', 'Tap + and choose Expense to record a payment.')}
@@ -1315,9 +1319,12 @@ export default function App() {
           </>}
           {tab === 'Settings' && (
             <Settings data={data} coverage={coverage} busy={busy} month={month} onMonth={setMonth}
-              onCapture={() => { void run(async () => {
-                if (coverage.receive) await Linking.openSettings();
-                else await requestSms('receive');
+              onMonthly={() => setSheet('monthly')} onDeleted={() => setSheet('deleted')}
+              onSmsPermissions={() => { void run(() => Linking.openSettings()); }}
+              onCapture={enabled => { void run(async () => {
+                if (enabled && !coverage.receive && !await requestSms('receive')) return;
+                await ledger.setSmsCapture(enabled);
+                await refresh();
               }); }}
               onScan={() => { void run(previewMonth); }}
               onPattern={(anchor, enabled) => { void run(async () => {
@@ -1372,12 +1379,19 @@ export default function App() {
                 <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{sheetTitle}</Text>
                 {button('', goBack, false, busy, showBack ? 'arrow-left' : 'close', showBack ? 'Back' : 'Close')}
               </View>
-              <ScrollView key={editingType ? 'create-type' : sheet === 'categories' && categoryDraft ? 'category-editor' : sheet === 'split' && reviewSplit ? 'review-shares' : sheet} ref={formScroll} style={styles.grow}
+              {sheet === 'scan' && scan ? <SmsReview key={scan.token} scan={scan} busy={busy} apply={selected => { void run(async () => {
+                const imported = await ledger.importMonth(scan.token, selected);
+                closeSheet();
+                showNotice(imported === 1 ? '1 transaction added.' : `Sync complete · ${imported} transactions added.`);
+                await refresh();
+              }); }} /> : sheet === 'monthly' ? <MonthlyList rows={data.monthly} busy={busy} run={run} refresh={refresh} />
+                : sheet === 'deleted' ? <DeletedList rows={data.recovery} busy={busy} run={run} refresh={refresh} />
+                : <ScrollView key={editingType ? 'create-type' : sheet === 'categories' && categoryDraft ? 'category-editor' : sheet === 'split' && reviewSplit ? 'review-shares' : sheet} ref={formScroll} style={styles.grow}
                 onScroll={event => { formOffset.current = event.nativeEvent.contentOffset.y; }}
                 scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
                 contentContainerStyle={styles.sheetContent}>
                 <Transition key={sheetTitle}><View style={{ gap: 16 }}>{sheetBody()}</View></Transition>
-              </ScrollView>
+              </ScrollView>}
               {sheet === 'manual' && !addingType && <View style={styles.formActions}>
                 {splitBill && !splitting ? splitButton('manual') : button(details.classification === 'owed' ? 'Save amount owed' : details.classification === 'lent' ? 'Save amount lent' :
                   details.classification === 'expense' ? 'Save expense' : details.classification === 'income' ? 'Save income' : 'Save transaction',

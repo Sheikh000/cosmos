@@ -138,7 +138,17 @@ export interface GroupDraft {
   entryId?: number; eventId?: string;
 }
 
+export interface MonthlyExpense {
+  seed: number;
+  name: string;
+  paise: number;
+  due: string;
+  matches: { id: number; merchant: string | null; time: number }[];
+}
+
 export interface Snapshot {
+  monthly: MonthlyExpense[];
+  recovery: (Entry & { expires: number })[];
   groups: ExpenseGroup[];
   rules: PayeeRule[];
   entries: Entry[];
@@ -153,13 +163,16 @@ export interface Coverage {
   smsBuild: boolean;
   read: boolean;
   receive: boolean;
+  capture: boolean;
+  lastSync: { time: number; month: string; added: number } | null;
 }
 
 export interface Scan {
   token: string;
   checked: number;
-  newCount: number;
-  matched: number;
+  month: string;
+  duplicates: number;
+  rows: (Payment & { update: boolean })[];
   unparsed: number;
 }
 
@@ -211,6 +224,7 @@ interface LedgerModule {
   setTheme(theme: ThemeChoice): void;
   updateRule(key: string, direction: Direction, categoryId: number | null): Promise<void>;
   coverage(): Promise<Coverage>;
+  setSmsCapture(enabled: boolean): Promise<void>;
   previewPaste(text: string): Promise<Payment | null>;
   canLearn(text: string): Promise<boolean>;
   savePaste(text: string, amount: string, direction: Direction, merchant: string, date: string, status: Payment['status'], learn: boolean): Promise<number>;
@@ -231,7 +245,10 @@ interface LedgerModule {
   deleteCategory(id: number): Promise<void>;
   setPattern(anchor: string, enabled: boolean): Promise<void>;
   previewMonth(month: string): Promise<Scan>;
-  importMonth(token: string): Promise<number>;
+  importMonth(token: string, selected: number[]): Promise<number>;
+  resolveDeletion(id: number, restore: boolean): Promise<void>;
+  startMonthly(id: number): Promise<void>;
+  decideMonthly(seed: number, due: string, action: 'stop' | 'skip' | 'link' | 'paid', payments: number[]): Promise<void>;
 }
 
 export const ledger = requireNativeModule<LedgerModule>('UpiCapture');

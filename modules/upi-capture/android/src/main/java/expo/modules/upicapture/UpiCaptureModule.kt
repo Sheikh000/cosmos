@@ -32,7 +32,8 @@ class UpiCaptureModule : Module() {
   private var csvPreview: Pair<String, CsvInput>? = null
   private lateinit var csvLauncher: AppContextActivityResultLauncher<String, Uri?>
   private var pendingUndo: Pair<String, LedgerUndo>? = null
-  private var preview: Pair<String, List<ScanCandidate>>? = null
+  private data class SmsPreview(val token: String, val month: String, val batches: List<SmsBatch>)
+  private var preview: SmsPreview? = null
 
   private fun context() = checkNotNull(appContext.reactContext)
   private fun ledger() = Ledger(context())
@@ -82,6 +83,7 @@ class UpiCaptureModule : Module() {
           pendingUndo = null
           csvPreview = null
           preview = null
+          context().smsPreferences().edit().remove("lastSync").remove("month").remove("added").apply()
         }
       }
     }
@@ -176,16 +178,35 @@ class UpiCaptureModule : Module() {
       ledger().updateRule(key, direction, categoryId)
     }
 
+    AsyncFunction("setSmsCapture") { enabled: Boolean ->
+      val context = context()
+      require(!enabled || granted(context, Manifest.permission.RECEIVE_SMS)) { "Allow incoming SMS access first." }
+      context.smsPreferences().edit().putBoolean("capture", enabled).apply()
+    }
+
     AsyncFunction("coverage") {
       val context = context()
       val permissions = context.packageManager.getPackageInfo(
         context.packageName, PackageManager.GET_PERMISSIONS,
       ).requestedPermissions.orEmpty()
+      val smsBuild = Manifest.permission.READ_SMS in permissions
+      val receive = granted(context, Manifest.permission.RECEIVE_SMS)
+      val prefs = context.smsPreferences()
+      // Preserve existing capture, but keep fresh installs off even after a history scan.
+      if (smsBuild && !prefs.contains("capture")) {
+        prefs.edit().putBoolean("capture", receive).apply()
+      }
       mapOf(
-        "smsBuild" to (Manifest.permission.READ_SMS in permissions),
+        "smsBuild" to smsBuild,
+        "capture" to (receive && prefs.getBoolean("capture", false)),
+        "lastSync" to if (prefs.contains("lastSync")) mapOf(
+          "time" to prefs.getLong("lastSync", 0L),
+          "month" to prefs.getString("month", ""),
+          "added" to prefs.getInt("added", 0),
+        ) else null,
         "contacts" to contacts.allowed(),
         "read" to granted(context, Manifest.permission.READ_SMS),
-        "receive" to granted(context, Manifest.permission.RECEIVE_SMS),
+        "receive" to receive,
       )
     }
 
@@ -229,6 +250,11 @@ class UpiCaptureModule : Module() {
     AsyncFunction("manageFriend") { change: FriendChange -> ledger().manageFriend(change) }
     AsyncFunction("editEntry") { id: Long, draft: ManualEntry -> offerUndo(ledger().editEntry(id, draft)) }
     AsyncFunction("deleteEntry") { id: Long -> offerUndo(ledger().deleteEntry(id)) }
+    AsyncFunction("resolveDeletion") { id: Long, restore: Boolean -> ledger().resolveDeletion(id, restore) }
+    AsyncFunction("startMonthly") { id: Long -> ledger().startMonthly(id) }
+    AsyncFunction("decideMonthly") { seed: Long, due: String, action: String, payments: List<Long> ->
+      ledger().decideMonthly(seed, due, action, payments)
+    }
     AsyncFunction("saveRepayment") { draft: RepaymentDraft -> offerUndo(ledger().saveRepayment(draft)) }
     AsyncFunction("unmarkRepayment") { id: Long -> offerUndo(ledger().unmarkRepayment(id)) }
     AsyncFunction("undo") { token: String ->
@@ -289,20 +315,20 @@ class UpiCaptureModule : Module() {
         }
       }
       val token = UUID.randomUUID().toString()
-      val found = candidates.values.toList()
-      val referenceKeys = mutableSetOf<List<Any?>>()
-      val fresh = found.count { (payment, key) ->
-        repository.match(payment, key) == null && (payment.reference == null ||
-          referenceKeys.add(listOf(payment.reference, payment.amountPaise, payment.direction, payment.kind, payment.bank, payment.account)))
-      }
-      preview = token to found
-      mapOf("token" to token, "checked" to checked, "newCount" to fresh, "unparsed" to unknown, "matched" to found.size)
+      val batches = repository.reviewSms(candidates.values)
+      preview = SmsPreview(token, month, batches)
+      mapOf("token" to token, "month" to month, "checked" to checked, "unparsed" to unknown,
+        "duplicates" to candidates.size - batches.size, "rows" to batches.map { it.display })
     }
 
-    AsyncFunction("importMonth") { token: String ->
+    AsyncFunction("importMonth") { token: String, selected: List<Int> ->
       require(granted(context(), Manifest.permission.READ_SMS)) { "SMS history access was revoked." }
-      val pending = requireNotNull(preview?.takeIf { it.first == token }) { "Scan this month again to refresh the preview." }
-      val count = ledger().import(pending.second)
+      val pending = requireNotNull(preview?.takeIf { it.token == token }) { "Scan this month again to refresh the preview." }
+      val indices = selected.toSet()
+      require(indices.all { it in pending.batches.indices } && (indices.isNotEmpty() || pending.batches.isEmpty()))
+      val count = ledger().import(pending.batches.filterIndexed { index, _ -> index in indices }.flatMap { it.items })
+      context().smsPreferences().edit().putLong("lastSync", System.currentTimeMillis())
+        .putString("month", pending.month).putInt("added", count).apply()
       preview = null
       count
     }

@@ -14,11 +14,14 @@ interface Props {
   busy: boolean;
   month: string;
   onMonth: (key: string) => void;
-  onCapture: () => void;
+  onCapture: (enabled: boolean) => void;
+  onSmsPermissions: () => void;
   onScan: () => void;
   onPattern: (anchor: string, enabled: boolean) => void;
   onRule: (rule: PayeeRule, categoryId: number | null) => void;
   onCategories: () => void;
+  onMonthly: () => void;
+  onDeleted: () => void;
   onTypes: () => void;
   onBackup: (restore: boolean) => void;
   onExport: () => void;
@@ -76,10 +79,14 @@ function RuleList({ data, busy, onRule }: Pick<Props, 'data' | 'busy' | 'onRule'
   </>;
 }
 
-export function Settings({ coverage, data, busy, month, onMonth, onCapture, onScan, onPattern, onRule,
-  onCategories, onTypes, onBackup, onExport, onImport }: Props) {
+export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSmsPermissions, onScan, onPattern, onRule,
+  onCategories, onMonthly, onDeleted, onTypes, onBackup, onExport, onImport }: Props) {
   const { styles, colors, choice, selectTheme } = useTheme();
   const [expanded, setExpanded] = useState('');
+  const { lastSync } = coverage;
+  const syncedAt = lastSync && new Date(lastSync.time).toLocaleString('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
   function group(title: string, children: ReactNode) {
     return <View style={local.group}>
       <Text style={[styles.small, styles.accent]} accessibilityRole="header">{title}</Text>
@@ -121,17 +128,30 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
           <Text style={[styles.small, mode === choice && styles.accent]}>{themes[mode]}</Text>
         </Pressable>)}
       </View>))}
-    {(coverage.smsBuild || data.patterns.length > 0) && group('Automation', <>
+    {(coverage.smsBuild || data.patterns.length > 0) && group(coverage.smsBuild ? 'SMS & Automation' : 'Automation', <>
       {coverage.smsBuild && <>
-        {row('message-text-outline', 'Automatic SMS capture', coverage.receive ? 'On' : 'Off', <>
-          <Text style={styles.body}>Record UPI payments from incoming SMS on this phone.</Text>
-          {action(coverage.receive ? 'Manage permissions' : 'Enable capture', onCapture)}
-        </>)}
-        {row('calendar-sync-outline', 'Import past messages', monthLabel(month), <>
-          <Text style={styles.body}>Review payment alerts before importing.</Text>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Automatic SMS capture"
+          accessibilityHint="Save UPI payments from new messages on this phone"
+          accessibilityState={{ checked: coverage.capture, disabled: busy }} disabled={busy}
+          onPress={() => onCapture(!coverage.capture)} style={styles.entryMain}>
+          <Icon name="message-text-outline" size={22} color={colors.accent} />
+          <View style={[styles.grow, local.description]}>
+            <Text style={styles.rowTitle}>Automatic SMS capture</Text>
+            <Text style={styles.small}>Save UPI payments from new messages on this phone.</Text>
+          </View>
+          <Switch accessible={false} pointerEvents="none" value={coverage.capture} disabled={busy}
+            trackColor={{ true: colors.accent }} />
+        </Pressable>
+        {row('calendar-sync-outline', 'Sync transactions', lastSync
+          ? `Last synced ${syncedAt} · ${monthLabel(lastSync.month)} · ${lastSync.added} added`
+          : 'Choose a month to scan past messages', <>
+          <Text style={styles.body}>Choose which payments to import. Scanning stays on this phone.</Text>
           <MonthPicker month={month} onChange={onMonth} />
-          {action(busy ? 'Scanning…' : 'Preview messages', onScan)}
+          {action(busy ? 'Scanning…' : 'Sync now', onScan)}
         </>)}
+        {row('shield-check-outline', 'SMS permissions',
+          `Incoming SMS ${coverage.receive ? 'allowed' : 'off'} · History ${coverage.read ? 'allowed' : 'off'} · Manage in Android settings`,
+          onSmsPermissions)}
       </>}
       {row('text-box-check-outline', 'Saved payment formats', String(data.patterns.length), <>
         <Text style={styles.small}>{data.patterns.length ? 'Choose which formats Cosmos uses to recognize payments.' :
@@ -144,11 +164,13 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
       </>)}
     </>)}
     {group('Organization', <>
+      {row('repeat', 'Monthly expenses', data.monthly.length ? String(data.monthly.length) : 'Set up from a payment', onMonthly)}
       {row('shape-outline', 'Categories', String(data.categories.length), onCategories)}
       {row('format-list-bulleted-type', 'Custom transaction types', String(data.types.length), onTypes)}
       {row('account-cog-outline', 'Payee rules', String(data.rules?.length ?? 0), <RuleList data={data} busy={busy} onRule={onRule} />)}
     </>)}
     {group('Your data', <>
+      {row('delete-restore', 'Recently deleted', data.recovery.length ? String(data.recovery.length) : 'Recover for 30 days', onDeleted)}
       {row('shield-lock-outline', 'Backup and restore', 'Encrypted', <>
         <Text style={styles.body}>Save your ledger and settings locally. Phone contact links stay on this device.</Text>
         {action('Create backup', () => onBackup(false))}

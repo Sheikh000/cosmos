@@ -53,7 +53,7 @@ export function Backup({ restore, busy, run, finish, onFocus }: {
       <Text style={styles.body}>Transactions · {preview.current} now → {preview.entries} after restore</Text>
       <Text style={styles.body}>{preview.groups} groups · {preview.groupEvents} group expenses and settlements</Text>
       <Text style={styles.body}>{preview.friends} friend and linked account records · {preview.budgets} monthly budgets</Text>
-      <Text style={styles.body}>This replaces your ledger, rules, formats and preferences. You’ll need to relink phone contacts. To add records instead, import a CSV.</Text>
+      <Text style={styles.body}>This replaces your ledger, monthly reminders, recently deleted items, rules, formats and preferences. You’ll need to relink phone contacts. To add records instead, import a CSV.</Text>
       {hidden && !preview.hidden && <Text style={styles.error}>This backup will make amounts visible.</Text>}
     </View> : <>
       <Text style={styles.body}>{restore

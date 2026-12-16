@@ -140,6 +140,8 @@ internal class Ledger(context: Context) {
     val book = GroupBook(dao)
     mapOf(
       "groups" to book.summary(),
+      "monthly" to MonthlyBook(dao, book).list(),
+      "recovery" to recoverable(),
       "entries" to mapped(dao.entries(start, end), start, end, book),
       "categories" to dao.categories().map { mapOf("id" to it.id, "name" to it.name, "color" to it.color, "icon" to it.icon) },
       "types" to dao.types().map { mapOf("id" to it.id, "name" to it.name, "classification" to it.classification) },
@@ -189,6 +191,30 @@ internal class Ledger(context: Context) {
 
   fun match(payment: Payment, key: String): Long? =
     dao.source(key) ?: referenceMatch(payment)?.id
+
+  fun reviewSms(found: Collection<ScanCandidate>) = transaction {
+    val batches = linkedMapOf<Any, MutableList<ScanCandidate>>()
+    val updates = mutableSetOf<Any>()
+    for (item in found) {
+      if (dao.source(item.key) != null) continue
+      val p = item.payment
+      val existing = referenceMatch(p)
+      if (existing?.deleted == true) continue
+      // A later bank alert can complete a pending payment or supply a more precise date.
+      val key: Any = existing?.id ?: if (p.reference == null) item.key else
+        listOf(p.reference, p.amountPaise, p.direction, p.kind, p.bank, p.account)
+      if (existing != null) {
+        if (existing.status == p.status && existing.timeBasis == p.timeBasis &&
+          (existing.merchant != null || p.merchant == null)) continue
+        updates.add(key)
+      }
+      batches.getOrPut(key) { mutableListOf() }.add(item)
+    }
+    batches.map { (key, items) ->
+      val display = items.firstOrNull { it.payment.status == "posted" } ?: items.last()
+      SmsBatch(items, display.payment.asMap() + ("update" to (key in updates)))
+    }
+  }
 
   fun import(candidates: List<ScanCandidate>): Int = transaction {
     var inserted = 0
@@ -256,10 +282,56 @@ internal class Ledger(context: Context) {
       groupShares = encoded.takeIf { shares.size > 1 })
   }
 
+  fun startMonthly(id: Long) = transaction { MonthlyBook(dao, GroupBook(dao)).start(id) }
+
+  fun decideMonthly(seed: Long, due: String, action: String, payments: List<Long>) = transaction {
+    MonthlyBook(dao, GroupBook(dao)).decide(seed, due, action, payments)
+  }
+
+  // Keep the original tombstone for CSV and bank-reference deduplication.
+  // Only explicit deletions with a live recovery record can be restored.
+  private fun endRecovery(entry: Entry) {
+    require(entry.deleted)
+    dao.update(entry.copy(revision = entry.revision + 1, notes = "", tags = "", purpose = "",
+      categoryId = null, customTypeId = null, personId = null, shareIds = null, splitFriend = null,
+      splitPaise = 0, groupShares = null, merchantKey = null))
+    dao.forget(entry.id)
+  }
+
+  private fun recoverable(): List<Map<String, Any?>> {
+    val now = System.currentTimeMillis()
+    val directory = FriendDirectory(dao.friends())
+    return dao.recovery().mapNotNull { row ->
+      val entry = dao.entry(row.entryId)
+      if (entry == null || !entry.deleted) {
+        dao.forget(row.entryId)
+        null
+      } else if (row.expires <= now) {
+        endRecovery(entry)
+        null
+      } else directory.display(entry).asMap() + ("expires" to row.expires)
+    }
+  }
+
+  fun resolveDeletion(id: Long, restore: Boolean) = transaction {
+    val row = requireNotNull(dao.recovery().find { it.entryId == id }) { "This deletion is no longer available." }
+    val entry = requireNotNull(dao.entry(id)?.takeIf { it.deleted })
+    if (restore) {
+      require(row.expires > System.currentTimeMillis()) { "The 30-day recovery period has ended." }
+      require(!GroupBook(dao).linked(entry)) { "This payment belongs to a group." }
+      applyEntryChange(entry, entry.copy(deleted = false, revision = entry.revision + 1))
+    } else {
+      endRecovery(entry)
+      return@transaction
+    }
+    dao.forget(id)
+  }
+
   fun deleteEntry(id: Long): LedgerUndo = transaction {
     val entry = activeEntry(id)
     val deleted = entry.copy(deleted = true, revision = entry.revision + 1)
     applyEntryChange(entry, deleted)
+    dao.addRecovery(Recovery(id, System.currentTimeMillis() + 30L * 86400000))
     LedgerUndo(id, deleted.revision, entry)
   }
 
@@ -279,6 +351,7 @@ internal class Ledger(context: Context) {
       groupShares = previous.groupShares, splitFriend = previous.splitFriend, splitPaise = previous.splitPaise, repayment = previous.repayment, deleted = previous.deleted,
     )
     applyEntryChange(current, restored.copy(revision = current.revision + 1))
+    if (current.deleted) dao.forget(current.id)
     change.rule?.let { rule ->
       if (dao.rule(rule.key, rule.direction) == rule.newCategoryId) {
         if (rule.oldCategoryId == null || dao.categories().none { it.id == rule.oldCategoryId }) {
@@ -580,3 +653,4 @@ internal class Ledger(context: Context) {
 }
 
 internal data class ScanCandidate(val payment: Payment, val key: String)
+internal data class SmsBatch(val items: List<ScanCandidate>, val display: Map<String, Any?>)

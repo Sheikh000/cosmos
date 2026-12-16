@@ -112,8 +112,30 @@ internal data class Friend(@PrimaryKey val key: String, val name: String,
 @Entity(tableName = "payment_matches")
 internal data class PaymentMatch(@PrimaryKey val identifier: String, val friendId: String)
 
+@Entity(tableName = "recovery")
+internal data class Recovery(@PrimaryKey val entryId: Long, val expires: Long)
+
+@Entity(tableName = "monthly_expenses")
+internal data class MonthlyExpense(
+  @PrimaryKey val seed: Long, val name: String, val paise: Long, val category: Long?,
+  val anchor: Int, val due: String,
+)
+
+@Entity(tableName = "monthly_payments")
+internal data class MonthlyPayment(@PrimaryKey val entryId: Long, val seed: Long)
+
 @Dao
 internal interface LedgerDao {
+  @Insert fun addRecovery(row: Recovery)
+  @Query("SELECT * FROM recovery ORDER BY expires DESC") fun recovery(): List<Recovery>
+  @Query("DELETE FROM recovery WHERE entryId = :id") fun forget(id: Long)
+  @Insert fun addMonthly(row: MonthlyExpense)
+  @Update fun advance(row: MonthlyExpense)
+  @Query("SELECT * FROM monthly_expenses ORDER BY due, name") fun monthly(): List<MonthlyExpense>
+  @Query("DELETE FROM monthly_expenses WHERE seed = :seed") fun stopMonthly(seed: Long)
+  @Insert fun markPaid(row: MonthlyPayment)
+  @Query("SELECT entryId FROM monthly_payments") fun usedPayments(): List<Long>
+  @Query("DELETE FROM monthly_payments WHERE seed = :seed") fun releasePayments(seed: Long)
   @Query("SELECT * FROM contact_links") fun contactLinks(): List<ContactLink>
   @Insert fun insertContact(link: ContactLink)
   @Update fun updateContact(link: ContactLink)
@@ -208,8 +230,9 @@ internal interface LedgerDao {
 }
 
 @Database(
-  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class, ExpenseGroup::class, GroupEvent::class, ContactLink::class],
-  version = 11,
+  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class, ExpenseGroup::class, GroupEvent::class, ContactLink::class,
+    Recovery::class, MonthlyExpense::class, MonthlyPayment::class],
+  version = 12,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
@@ -356,6 +379,15 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo12 = object : Migration(11, 12) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE recovery (entryId INTEGER NOT NULL PRIMARY KEY, expires INTEGER NOT NULL)")
+        db.execSQL("""CREATE TABLE monthly_expenses (seed INTEGER NOT NULL PRIMARY KEY,
+          name TEXT NOT NULL, paise INTEGER NOT NULL, category INTEGER, anchor INTEGER NOT NULL, due TEXT NOT NULL)""")
+        db.execSQL("CREATE TABLE monthly_payments (entryId INTEGER NOT NULL PRIMARY KEY, seed INTEGER NOT NULL)")
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
@@ -365,7 +397,7 @@ internal abstract class LedgerDatabase : RoomDatabase() {
         override fun onOpen(db: SupportSQLiteDatabase) {
           finishBackupRestore(context.applicationContext, db)
         }
-      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10, migrationTo11).build().also { instance = it }
+      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10, migrationTo11, migrationTo12).build().also { instance = it }
     }
   }
 }
