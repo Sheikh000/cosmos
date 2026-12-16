@@ -11,15 +11,88 @@ internal class Ledger(context: Context) {
   private val db = LedgerDatabase.get(context)
   private val dao = db.ledger()
 
-  fun monthEntries(start: Long, end: Long) = dao.entries(start, end).map(Entry::asMap)
+  private fun mapped(entries: List<Entry>): List<Map<String, Any?>> {
+    val upi = dao.upiIds().toSet()
+    return entries.map { it.asMap() + ("upi" to (it.id in upi)) }
+  }
 
-  fun allEntries() = dao.exportEntries().map(Entry::asMap)
+  fun monthEntries(start: Long, end: Long) = mapped(dao.entries(start, end))
+
+  fun allEntries() = mapped(dao.exportEntries())
+
+  private fun profiles(): List<Map<String, Any>> {
+    val entries = dao.balanceEntries()
+    // Older loans and CSV imports can have history without a saved friend.
+    val known = dao.friends().mapTo(mutableSetOf()) { it.key }
+    for (entry in entries) for (name in entry.effects().keys) {
+      if (known.add(personKey(name))) dao.insertFriend(Friend(personKey(name), name))
+    }
+    val directory = FriendDirectory(dao.friends())
+    val groups = directory.friends.groupBy(directory::root)
+    val balances = summarizePeople(entries, directory::resolve).associateBy { personKey(it.name) }
+    return groups.keys.sortedBy { it.key }.map { friend ->
+      val profile = balances[friend.key] ?: PersonBalance(friend.name, Balance(), emptyList())
+      val aliases = groups.getValue(friend).filter { it != friend }.map {
+        mapOf("name" to it.name, "id" to it.friendId, "direct" to (it.parentId == friend.friendId))
+      }
+      profile.asMap() + mapOf("id" to friend.friendId, "aliases" to aliases)
+    }
+  }
+
+  fun manageFriend(change: FriendChange) = transaction {
+    val directory = FriendDirectory(dao.friends())
+    val owner = directory.friends.single { it.friendId == change.owner && it.parentId == null }
+    val target = directory.friends.singleOrNull { it.friendId == change.target }
+    when (change.action) {
+      "link" -> {
+        val account = friendRecord(change.name)
+        require(dao.insertFriend(account.copy(parentId = owner.friendId)) != -1L) {
+          "This name is already in use. Merge the existing friend instead."
+        }
+      }
+      "unlink" -> {
+        require(target != null && target.parentId == owner.friendId)
+        dao.updateFriend(target.copy(parentId = null))
+      }
+      "merge", "move" -> {
+        require(target != null && target != owner && target.parentId == null)
+        if (change.action == "merge") dao.updateFriend(target.copy(parentId = owner.friendId))
+        else moveEntries(change.ids, owner, target, directory)
+      }
+      else -> error("Unknown friend action")
+    }
+    Unit
+  }
+
+  private fun moveEntries(ids: List<Long>, owner: Friend, target: Friend, directory: FriendDirectory) {
+    require(ids.isNotEmpty())
+    val entries = dao.balanceEntries()
+    val before = summarizePeople(entries, directory::resolve).associate { personKey(it.name) to it.balance }
+    for (id in ids.distinct()) {
+      val entry = activeEntry(id)
+      require(owner.key in entry.groupedEffects(directory::key)) { "This transaction has changed." }
+      val moved = if (entry.splitPaise == 0L) entry.copy(personName = target.name) else {
+        val shares = entry.shares()
+        require(shares.none { directory.key(it.name) == target.key }) { "The destination already shares this bill." }
+        val (moving, remaining) = shares.partition { directory.key(it.name) == owner.key }
+        val updated = remaining + Share(target.name, moving.sumOf { it.paise })
+        entry.copy(splitFriend = updated.singleOrNull()?.name,
+          groupShares = if (updated.size > 1) encodeShares(updated) else null)
+      }
+      dao.update(moved.copy(revision = entry.revision + 1))
+    }
+    val after = summarizePeople(dao.balanceEntries(), directory::resolve).associate { personKey(it.name) to it.balance }
+    for (key in listOf(owner.key, target.key)) {
+      val old = before[key] ?: Balance()
+      val next = after[key] ?: Balance()
+      require(next.toReceive >= minOf(0L, old.toReceive) && next.toPay >= minOf(0L, old.toPay)) {
+        "Move the related loans and repayments together to avoid an overpayment."
+      }
+    }
+  }
 
   fun snapshot(start: Long, end: Long): Map<String, Any> = transaction {
     seedCategories()
-    val balances = summarizePeople(dao.balanceEntries())
-    val active = balances.map { personKey(it.name) }.toSet()
-    val friends = dao.friends().filter { it.key !in active }.map { PersonBalance(it.name, Balance(), emptyList()) }
     mapOf(
       "entries" to monthEntries(start, end),
       "categories" to dao.categories().map { mapOf("id" to it.id, "name" to it.name, "color" to it.color, "icon" to it.icon) },
@@ -27,7 +100,7 @@ internal class Ledger(context: Context) {
       "rules" to dao.rules().map {
         mapOf("key" to it.merchantKey, "direction" to it.direction, "categoryId" to it.categoryId)
       },
-      "people" to (balances + friends).sortedBy { personKey(it.name) }.map(PersonBalance::asMap),
+      "people" to profiles(),
       "patterns" to dao.patterns().map { mapOf("anchor" to it.anchor, "enabled" to it.enabled) },
     )
   }
@@ -83,7 +156,7 @@ internal class Ledger(context: Context) {
   fun addFriend(name: String) = transaction {
     val friend = friendRecord(name)
     dao.insertFriend(friend)
-    friend.name
+    FriendDirectory(dao.friends()).resolve(friend.name)
   }
 
   private fun friendRecord(raw: String): Friend {
@@ -97,18 +170,23 @@ internal class Ledger(context: Context) {
     require(!entry.repayment) { "Edit repayments from the repayment form." }
     val type = resolveType(draft.details)
     val merchant = draft.merchant.trim().take(100)
-    require(type !in setOf("lent", "owed") || merchant.isNotBlank()) { "Enter the person's name." }
+    val assigned = if (type in setOf("lent", "owed")) {
+      friendRecord(draft.friendName ?: entry.personName ?: merchant).name
+    } else null
     require(draft.direction in setOf("credit", "debit"))
     val changes = applyCorrections(entry, draft.amount, draft.date, merchant)
     val directionOverride = if (entry.kind == "payment") draft.direction.takeUnless { it == entry.direction } else null
     val edited = withShares(withDetails(changes, draft.details, type).copy(
-      editedDirection = directionOverride, revision = entry.revision + 1,
+      personName = assigned, editedDirection = directionOverride, revision = entry.revision + 1,
     ), draft)
     applyEntryChange(entry, edited)
     LedgerUndo(id, edited.revision, entry, rememberCategory(edited, draft.details))
   }
 
   private fun withShares(entry: Entry, draft: ManualEntry): Entry {
+    if (entry.classification in setOf("lent", "owed")) {
+      entry.balanceName()?.let { dao.insertFriend(friendRecord(it)) }
+    }
     val requested = draft.shares.map { Share(friendRecord(it.name).name, requireAmount(it.amount)) }
     val encoded = encodeShares(requested)
     val shares = decodeShares(encoded, entry.visibleAmount)
@@ -155,8 +233,9 @@ internal class Ledger(context: Context) {
 
   fun saveRepayment(draft: RepaymentDraft): LedgerUndo = transaction {
     val name = UpiParser.normalize(draft.name).take(100)
-    val person = summarizePeople(dao.balanceEntries()).firstOrNull { personKey(it.name) == personKey(name) }
-    requireNotNull(person) { "Choose someone with a loan or debt recorded in People." }
+    val directory = FriendDirectory(dao.friends())
+    val person = summarizePeople(dao.balanceEntries(), directory::resolve).firstOrNull { personKey(it.name) == directory.key(name) }
+    requireNotNull(person) { "Choose someone with a loan or debt recorded in Friends." }
     val current = draft.entryId?.let(::activeEntry)
     require(current == null || (current.kind == "payment" && current.status == "posted" && !current.reversed && !current.review)) {
       "Only completed payments can be marked as repayments."
@@ -164,6 +243,12 @@ internal class Ledger(context: Context) {
     require(current == null || current.splitPaise == 0L) { "Remove the split before recording a repayment." }
     val direction = current?.visibleDirection ?: draft.direction
     require(direction in setOf("debit", "credit"))
+    val previous = current?.groupedEffects(directory::key)?.get(directory.key(name)) ?: Balance()
+    val outstanding = person.balance - previous
+    val net = outstanding.toReceive - outstanding.toPay
+    val available = if (direction == "credit") net else -net
+    val original = if (current?.repayment == true && previous != Balance()) current.visibleAmount else 0L
+    require(requireAmount(draft.amount) <= maxOf(original, available)) { "The repayment exceeds the net balance." }
     val classification = if (direction == "credit") "lent" else "owed"
     val notes = draft.notes.trim().take(2000)
     if (current == null) {
@@ -177,7 +262,8 @@ internal class Ledger(context: Context) {
       LedgerUndo(dao.insert(entry), entry.revision, null)
     } else {
       val edited = applyCorrections(current, draft.amount, draft.date).copy(
-        classification = classification, customTypeId = null, personName = person.name,
+        classification = classification, customTypeId = null,
+        personName = current.personName?.takeIf { current.repayment && directory.key(it) == directory.key(name) } ?: person.name,
         repayment = true, notes = notes, revision = current.revision + 1,
       )
       applyEntryChange(current, edited)
@@ -216,10 +302,11 @@ internal class Ledger(context: Context) {
   }
 
   private fun checkBalanceChange(before: Entry?, after: Entry) {
-    val old = before?.effects().orEmpty().mapKeys { personKey(it.key) }
-    val new = after.effects().mapKeys { personKey(it.key) }
+    val directory = FriendDirectory(dao.friends())
+    val old = before?.groupedEffects(directory::key).orEmpty()
+    val new = after.groupedEffects(directory::key)
     if (old.isEmpty() && new.isEmpty()) return
-    val people = summarizePeople(dao.balanceEntries()).associateBy { personKey(it.name) }
+    val people = summarizePeople(dao.balanceEntries(), directory::resolve).associateBy { personKey(it.name) }
     for (key in old.keys + new.keys) {
       val total = people[key]?.balance ?: Balance()
       val revised = total - (old[key] ?: Balance()) + (new[key] ?: Balance())

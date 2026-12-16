@@ -153,6 +153,7 @@ class UpiCaptureModule : Module() {
     }
 
     AsyncFunction("addFriend") { name: String -> ledger().addFriend(name) }
+    AsyncFunction("manageFriend") { change: FriendChange -> ledger().manageFriend(change) }
     AsyncFunction("editEntry") { id: Long, draft: ManualEntry -> offerUndo(ledger().editEntry(id, draft)) }
     AsyncFunction("deleteEntry") { id: Long -> offerUndo(ledger().deleteEntry(id)) }
     AsyncFunction("saveRepayment") { draft: RepaymentDraft -> offerUndo(ledger().saveRepayment(draft)) }

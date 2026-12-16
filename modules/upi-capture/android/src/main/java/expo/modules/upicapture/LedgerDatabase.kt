@@ -98,7 +98,10 @@ internal data class Pattern(
 )
 
 @Entity(tableName = "friends")
-internal data class Friend(@PrimaryKey val key: String, val name: String)
+internal data class Friend(@PrimaryKey val key: String, val name: String,
+  @ColumnInfo(defaultValue = "''") val friendId: String = java.util.UUID.randomUUID().toString(),
+  val parentId: String? = null,
+)
 
 @Dao
 internal interface LedgerDao {
@@ -134,6 +137,9 @@ internal interface LedgerDao {
   @Query("SELECT * FROM transactions WHERE reference = :reference AND direction = 'debit' AND kind = 'payment' AND status = 'posted' AND amountPaise = :amount")
   fun originalDebits(reference: String, amount: Long): List<Entry>
 
+  @Update fun updateFriend(friend: Friend)
+  @Query("SELECT DISTINCT entryId FROM source_events WHERE `key` LIKE 'sms:%' OR `key` LIKE 'paste:%'")
+  fun upiIds(): List<Long>
   @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertFriend(friend: Friend): Long
   @Query("SELECT * FROM friends") fun friends(): List<Friend>
 
@@ -177,7 +183,7 @@ internal interface LedgerDao {
 
 @Database(
   entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class],
-  version = 6,
+  version = 7,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
@@ -238,12 +244,20 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo7 = object : Migration(6, 7) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE friends ADD COLUMN friendId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE friends SET friendId = lower(hex(randomblob(16)))")
+        db.execSQL("ALTER TABLE friends ADD COLUMN parentId TEXT")
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
       instance ?: Room.databaseBuilder(
         context.applicationContext, LedgerDatabase::class.java, "cosmos.db",
-      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6).build().also { instance = it }
+      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7).build().also { instance = it }
     }
   }
 }

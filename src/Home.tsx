@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { uncategorizedUpi } from './activityFilters';
 import { Icon } from './icons';
 import { dateKey, formatMoney, ledger, monthLabel, type Entry } from './ledger';
 import { Transition } from './Transition';
@@ -15,13 +16,14 @@ interface Props {
   reviews: number;
   onMonth: (month: string) => void;
   onPeople: () => void;
-  onActivity: (review: boolean) => void;
+  onActivity: (type: 'review' | 'all' | 'uncategorized') => void;
   onInsights: () => void;
   children: ReactNode;
 }
 
 export function Home({ month, entries, receive, pay, reviews, onMonth, onPeople, onActivity, onInsights, children }: Props) {
   const { styles, colors } = useTheme();
+  const uncategorized = entries.filter(uncategorizedUpi).length;
   const today = dateKey(Date.now());
   const { previous, previousDays, days } = period(month, today);
   const [prior, setPrior] = useState<number>();
@@ -73,7 +75,7 @@ export function Home({ month, entries, receive, pay, reviews, onMonth, onPeople,
       {(receive > 0 || pay > 0) && <Pressable accessibilityRole="button" accessibilityHint="Open people"
         style={[local.balances, { borderColor: colors.line }]} onPress={onPeople}>
         <View style={styles.split}>
-          <Text style={styles.small}>People · All time</Text><Icon name="chevron-right" color={colors.muted} size={20} />
+          <Text style={styles.small}>Friends · All time</Text><Icon name="chevron-right" color={colors.muted} size={20} />
         </View>
         <View style={styles.split}>
           <View style={styles.grow}>
@@ -87,7 +89,13 @@ export function Home({ month, entries, receive, pay, reviews, onMonth, onPeople,
         </View>
       </Pressable>}
     </View>
-    {reviews > 0 && <Pressable accessibilityRole="button" onPress={() => onActivity(true)}
+    {uncategorized > 0 && <Pressable accessibilityRole="button" onPress={() => onActivity('uncategorized')}
+      style={[styles.split, local.review, { backgroundColor: colors.soft }]}>
+      <Icon name="tag-outline" size={21} color={colors.accent} />
+      <Text style={[styles.buttonText, styles.grow]}>Uncategorized UPI · {uncategorized}</Text>
+      <Icon name="chevron-right" color={colors.accent} size={20} />
+    </Pressable>}
+    {reviews > 0 && <Pressable accessibilityRole="button" onPress={() => onActivity('review')}
       style={[styles.split, local.review, { backgroundColor: colors.warning + '12' }]}>
       <Icon name="alert-circle-outline" size={21} color={colors.warning} />
       <Text style={[styles.buttonText, styles.grow, { color: colors.warning }]}>
@@ -97,7 +105,7 @@ export function Home({ month, entries, receive, pay, reviews, onMonth, onPeople,
     </Pressable>}
     <View style={styles.split}>
       <Text accessibilityRole="header" style={styles.heading}>Recent activity</Text>
-      {entries.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="See all transactions" style={styles.iconButton} onPress={() => onActivity(false)}>
+      {entries.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="See all transactions" style={styles.iconButton} onPress={() => onActivity('all')}>
         <Text style={[styles.buttonText, styles.accent]}>See all</Text>
       </Pressable>}
     </View>

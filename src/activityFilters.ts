@@ -4,7 +4,7 @@ import { keyOf, personal } from './spending';
 export interface Filters {
   query: string;
   scope: 'month' | 'all' | 'range';
-  type: 'all' | 'spent' | 'received' | 'review' | Classification;
+  type: 'all' | 'spent' | 'received' | 'review' | 'uncategorized' | Classification;
   category: number | null;
   person: string;
   minimum: string;
@@ -18,7 +18,7 @@ export const defaults: Filters = {
 };
 
 export const typeLabels = {
-  all: 'All', spent: 'Spent', received: 'Received', review: 'Needs review', ...classifications,
+  all: 'All', spent: 'Spent', received: 'Received', review: 'Needs review', uncategorized: 'Uncategorized UPI', ...classifications,
 };
 
 export function paymentType(entry: Entry, types: Snapshot['types']) {
@@ -42,12 +42,19 @@ export function validRange(filters: Filters) {
   if (maximum && Number(minimum) > Number(maximum)) return 'The maximum must be at least the minimum.';
 }
 
+export function uncategorizedUpi(entry: Entry) {
+  return entry.upi && entry.categoryId == null && entry.kind === 'payment' &&
+    entry.status === 'posted' && !entry.review && !entry.reversed &&
+    (entry.classification === 'expense' || entry.classification === 'income');
+}
+
 function matchesType(entry: Entry, type: Filters['type']) {
   switch (type) {
     case 'all': return true;
     case 'spent': return countsAsSpending(entry);
     case 'received': return entry.direction === 'credit' && entry.kind !== 'obligation' &&
       entry.status === 'posted' && !entry.review && !entry.reversed;
+    case 'uncategorized': return uncategorizedUpi(entry);
     case 'review': return entry.review;
     default: return entry.classification === type;
   }

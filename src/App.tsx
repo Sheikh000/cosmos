@@ -15,6 +15,7 @@ import {
 import { describePayment } from './accessibility';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
+import { FriendPicker, ownsName } from './FriendPicker';
 import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
 import { keyOf } from './spending';
@@ -98,6 +99,7 @@ export default function App() {
   const [amount, setAmount] = useState('');
   const [direction, setDirection] = useState<Direction>('debit');
   const [paymentStatus, setPaymentStatus] = useState<Payment['status']>('posted');
+  const [assignedFriend, setAssignedFriend] = useState('');
   const [merchant, setMerchant] = useState('');
   const [date, setDate] = useState(dateKey(Date.now()));
   const [parseInfo, setParseInfo] = useState('');
@@ -344,8 +346,8 @@ export default function App() {
 
   function openRepayment(entry?: Entry, name = '', flow: Direction = 'credit') {
     const initial = {
-      name: entry?.kind === 'repayment' ? entry.personName ?? entry.merchant ?? '' : name,
-      amount: entry ? String(entry.amountPaise / 100) : '',
+      name: entry?.kind === 'repayment' ? people.find(item => ownsName(item, entry.personName ?? entry.merchant ?? ''))?.name ?? entry.personName ?? entry.merchant ?? '' : name,
+      amount: entry ? String(entry.amountPaise / 100) : String((people.find(item => item.name === name)?.[flow === 'credit' ? 'receivable' : 'payable'] ?? 0) / 100),
       date: dateKey(entry?.time ?? Date.now()), notes: entry?.notes ?? '',
     };
     repaymentStart.current = initial;
@@ -371,6 +373,7 @@ export default function App() {
     setAmount(String(entry.amountPaise / 100));
     setDate(dateKey(entry.time));
     setMerchant(entry.merchant ?? '');
+    setAssignedFriend(entry.personName ?? entry.merchant ?? '');
     setDirection(entry.direction);
     setDetails({
       classification: entry.classification, customTypeId: entry.customTypeId ?? null,
@@ -390,7 +393,7 @@ export default function App() {
     if (!values) return;
     const shares = validatedShares();
     if (!shares) return;
-    const token = await ledger.editEntry(entry.id, { ...values, merchant, direction, details, shares });
+    const token = await ledger.editEntry(entry.id, { ...values, merchant, friendName: assignedFriend, direction, details, shares });
     closeSheet();
     showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : 'Transaction updated.', token);
     await refresh();
@@ -431,7 +434,8 @@ export default function App() {
   const appliedBefore = repaymentEntry?.kind === 'repayment' &&
     keyOf(repaymentStart.current.name) === keyOf(repaymentName) ? repaymentEntry.amountPaise : 0;
   const available = selectedPerson
-    ? (direction === 'credit' ? selectedPerson.receivable : selectedPerson.payable) + appliedBefore : 0;
+    ? Math.max(appliedBefore, (direction === 'credit' ? selectedPerson.receivable - selectedPerson.payable :
+      selectedPerson.payable - selectedPerson.receivable) + appliedBefore) : 0;
   const repaymentPaise = sheet === 'repayment' ? Math.round(Number(amount.replaceAll(',', '')) * 100) : 0;
   const repaymentError = sheet !== 'repayment' || !amount.trim() ? '' :
     !amountPattern.test(amount.trim()) || !Number.isSafeInteger(repaymentPaise) || repaymentPaise <= 0
@@ -460,6 +464,20 @@ export default function App() {
         {!!label && <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>}
       </Pressable>
     );
+  }
+
+  function friendPicker(editing = false) {
+    const select = (name: string) => {
+      if (editing) setAssignedFriend(name);
+      else setMerchant(name);
+      setDetails({ ...details, remember: false });
+    };
+    return <FriendPicker people={people} value={editing ? assignedFriend : merchant} select={select} create={name => {
+      void run(async () => {
+        select(await ledger.addFriend(name));
+        await refresh();
+      });
+    }} />;
   }
 
   function chip(label: string, selected: boolean, onPress: () => void, key = label, icon?: IconName) {
@@ -682,6 +700,7 @@ export default function App() {
 
   function leaveEdit(entry: Entry, leave: () => void) {
     const changed = amount !== String(entry.amountPaise / 100) || date !== dateKey(entry.time) ||
+      assignedFriend !== (entry.personName ?? entry.merchant ?? '') ||
       merchant !== (entry.merchant ?? '') || direction !== entry.direction ||
       details.classification !== entry.classification || details.customTypeId !== entry.customTypeId ||
       details.categoryId !== entry.categoryId || details.remember || details.purpose !== entry.purpose ||
@@ -777,7 +796,6 @@ export default function App() {
     if ((sheet === 'manual' || sheet === 'details') && addingType) return customTypeEditor(true);
     if (sheet === 'manual' && (initialDraft.current.type === 'lent' || initialDraft.current.type === 'owed')) {
       const lending = details.classification === 'lent';
-      const matches = people.filter(item => keyOf(item.name).includes(keyOf(merchant)) && keyOf(item.name) !== keyOf(merchant));
       return <>
         <Text style={styles.body}>{lending ? 'This increases what you will receive.' : 'This increases what you owe.'} Your spending stays the same.</Text>
         <Text style={styles.rowTitle}>Amount (₹)</Text>
@@ -785,9 +803,7 @@ export default function App() {
           placeholder="0" placeholderTextColor={colors.muted} value={amount} onChangeText={setAmount} onFocus={revealFocusedField} />
         {field(lending ? 'Lent to' : 'I owe', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); },
           { placeholder: 'Choose or enter a name' })}
-        {(!initialDraft.current.name || merchant !== initialDraft.current.name) && matches.length > 0 && <View style={styles.wrap}>
-          {matches.slice(0, 5).map(item => chip(item.name, false, () => { setMerchant(item.name); setDetails({ ...details, remember: false }); }))}
-        </View>}
+        {friendPicker()}
         {dateField()}
         {extraFields && selectField('Category', findCategory(details.categoryId)?.name ?? 'Uncategorized',
           categoryIcon(findCategory(details.categoryId)?.icon), () => openPicker('category'))}
@@ -796,7 +812,7 @@ export default function App() {
     }
     if (sheet === 'manual') return (
       <>
-        <QuickEntry month={month} entries={entries} categories={data.categories} friends={people.map(item => item.name)}
+        <QuickEntry month={month} entries={entries} categories={data.categories} friendPicker={friendPicker()}
           details={details} merchant={merchant} amount={amount} onAmount={setAmount} onFocus={revealFocusedField}
           customLabel={customTypes.find(type => type.id === details.customTypeId)?.name}
           onMerchant={value => { setMerchant(value); setDetails({ ...details, remember: false }); }}
@@ -844,6 +860,9 @@ export default function App() {
     if (sheet === 'details' && currentEntry) return (
       <>
         {field('Name or payee', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); })}
+        {(details.classification === 'lent' || details.classification === 'owed') &&
+          <>{field('Friend', assignedFriend, setAssignedFriend, { placeholder: 'Search or add a friend' })}
+            {friendPicker(true)}</>}
         {field('Amount (₹)', amount, setAmount, { numeric: true })}
         {dateField()}
         {!!(currentEntry.bank || currentEntry.account || currentEntry.reference) &&
@@ -863,7 +882,13 @@ export default function App() {
       </>
     );
     if (sheet === 'person') return person && (
-      <PersonDetails person={person} record={openManual} open={openSummary}
+      <PersonDetails key={person.id} person={person} people={people}
+        manage={change => { void run(async () => {
+          await ledger.manageFriend(change);
+          await refresh();
+          closeSheet();
+          showNotice({ move: 'Transactions moved.', link: 'Account linked.', unlink: 'Account unlinked.', merge: 'Friends merged. Unlink in Linked accounts to undo.' }[change.action]);
+        }); }} record={openManual} open={openSummary}
         repay={flow => openRepayment(undefined, person.name, flow)} />
     );
     if (sheet === 'repayment') {
@@ -1088,16 +1113,16 @@ export default function App() {
         <ScrollView key={tab} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {tab === 'Insights' && <MonthPicker month={month} onChange={setMonth} />}
-          {loadedMonth !== month && tab !== 'Settings' && tab !== 'People' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
+          {loadedMonth !== month && tab !== 'Settings' && tab !== 'Friends' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
           {tab === 'Home' && (
             <Home key={month} month={month} entries={entries} receive={lentBalance} pay={owedBalance}
-              reviews={reviewCount} onMonth={setMonth} onPeople={() => setTab('People')} onInsights={() => setTab('Insights')}
-              onActivity={review => { setActivityFilters({ ...defaults, type: review ? 'review' : 'all' }); setTab('Activity'); }}>
+              reviews={reviewCount} onMonth={setMonth} onPeople={() => setTab('Friends')} onInsights={() => setTab('Insights')}
+              onActivity={type => { setActivityFilters({ ...defaults, type }); setTab('Activity'); }}>
               {entries.length ? <View style={styles.recentList}>{rows(entries.slice(0, 5))}</View> :
                 emptyState('receipt-text-outline', 'No transactions this month', 'Tap + to add a payment or paste an alert.')}
             </Home>
           )}
-          {tab === 'People' && (
+          {tab === 'Friends' && (
             <People people={people} receive={lentBalance} pay={owedBalance} record={openManual}
               open={name => { setPersonName(name); setSheet('person'); }}
               add={() => { setFriendName(''); setSheet('friend'); }} />

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { namesOf, ownsName } from './FriendPicker';
 import { Icon } from './icons';
 import { formatMoney, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
@@ -13,9 +14,12 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
   const { styles, colors } = useTheme();
   const [query, setQuery] = useState('');
   const name = query.trim().replace(/\s+/g, ' ');
-  const selected = new Set(participants.map(item => keyOf(item.name)));
-  const choices = people.filter(item => !selected.has(keyOf(item.name)) && keyOf(item.name).includes(keyOf(name)));
-  const existing = people.find(item => keyOf(item.name) === keyOf(name));
+  const selected = new Set(participants.flatMap(item => {
+    const friend = people.find(person => ownsName(person, item.name));
+    return friend ? namesOf(friend).map(keyOf) : [keyOf(item.name)];
+  }));
+  const choices = people.filter(item => !selected.has(keyOf(item.name)) && namesOf(item).some(label => keyOf(label).includes(keyOf(name))));
+  const existing = people.find(item => ownsName(item, name));
   function add(value: string) {
     if (!value || selected.has(keyOf(value))) return;
     onChange([...participants, { name: value, amount: '' }]);
@@ -42,7 +46,7 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
     {!!name && !existing && !selected.has(keyOf(name)) &&
       <Pressable accessibilityRole="button" style={styles.button} onPress={() => add(name)}>
         <Icon name="plus" size={20} color={colors.accent} />
-        <Text style={[styles.rowTitle, styles.accent]}>Include {name}</Text>
+        <Text style={[styles.rowTitle, styles.accent]}>Create and include {name}</Text>
       </Pressable>}
     {choices.length > 0 && <View style={styles.recentList}>
       {choices.map((person, index) => <Pressable key={person.name} accessibilityRole="button"

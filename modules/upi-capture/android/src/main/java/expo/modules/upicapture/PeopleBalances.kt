@@ -57,7 +57,9 @@ internal fun Entry.balanceEffect(): Balance = when {
 
 internal data class PersonBalance(val name: String, val balance: Balance, val history: List<Entry>) {
   fun asMap() = mapOf(
-    "name" to name, "receivable" to balance.toReceive, "payable" to balance.toPay,
+    "name" to name, "receivable" to maxOf(0L, balance.toReceive - balance.toPay),
+    "payable" to maxOf(0L, balance.toPay - balance.toReceive),
+    "grossReceive" to balance.toReceive, "grossPay" to balance.toPay,
     "entries" to history.map(Entry::asMap),
   )
 }
@@ -68,8 +70,24 @@ internal fun Entry.effects(): Map<String, Balance> {
   return balanceName()?.let { mapOf(it to balanceEffect()) }.orEmpty()
 }
 
-internal fun summarizePeople(entries: List<Entry>): List<PersonBalance> =
-  entries.flatMap { entry -> entry.effects().map { (name, effect) -> Triple(name, entry, effect) } }
+// Resolve names at read time so unlinking restores the original accounts and history.
+internal class FriendDirectory(val friends: List<Friend>) {
+  private val byId = friends.associateBy { it.friendId }
+  private val byKey = friends.associateBy { it.key }
+  fun root(friend: Friend): Friend {
+    var current = friend
+    while (current.parentId != null) current = byId.getValue(requireNotNull(current.parentId))
+    return current
+  }
+  fun resolve(name: String) = byKey[personKey(name)]?.let { root(it).name } ?: name
+  fun key(name: String) = personKey(resolve(name))
+}
+
+internal fun Entry.groupedEffects(resolve: (String) -> String): Map<String, Balance> =
+  effects().entries.groupingBy { resolve(it.key) }.fold(Balance()) { total, item -> total + item.value }
+
+internal fun summarizePeople(entries: List<Entry>, resolve: (String) -> String = { it }): List<PersonBalance> =
+  entries.flatMap { entry -> entry.groupedEffects(resolve).map { (name, effect) -> Triple(name, entry, effect) } }
     .groupBy { personKey(it.first) }
     .values.map { group ->
       val name = (group.firstOrNull { !it.second.repayment } ?: group.first()).first

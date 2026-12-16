@@ -21,6 +21,7 @@ class ShareDraft : Record {
 class ManualEntry : Record {
   @Field var shares: List<ShareDraft> = emptyList()
   @Field var amount: String = ""
+  @Field var friendName: String? = null
   @Field var merchant: String = ""
   @Field var date: String = ""
   @Field var direction: String = "debit"
@@ -34,4 +35,12 @@ class RepaymentDraft : Record {
   @Field var date: String = ""
   @Field var direction: String = "credit"
   @Field var notes: String = ""
+}
+
+class FriendChange : Record {
+  @Field var action: String = ""
+  @Field var owner: String = ""
+  @Field var target: String = ""
+  @Field var name: String = ""
+  @Field var ids: List<Long> = emptyList()
 }

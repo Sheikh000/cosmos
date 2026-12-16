@@ -17,6 +17,7 @@ export interface Payment {
 }
 
 export interface Entry extends Payment {
+  upi?: boolean;
   shares: { name: string; paise: number }[];
   splitPaise: number;
   id: number;
@@ -55,6 +56,7 @@ export interface EntryDetails {
 }
 
 export interface ManualEntry {
+  friendName?: string;
   shares?: { name: string; amount: string }[];
   amount: string;
   direction: Direction;
@@ -63,7 +65,19 @@ export interface ManualEntry {
   details: EntryDetails;
 }
 
+export interface FriendChange {
+  action: 'merge' | 'move' | 'link' | 'unlink';
+  owner: string;
+  target?: string;
+  name?: string;
+  ids?: number[];
+}
+
 export interface PersonBalance {
+  id: string;
+  aliases: { name: string; id: string; direct: boolean }[];
+  grossReceive: number;
+  grossPay: number;
   name: string;
   receivable: number;
   payable: number;
@@ -129,6 +143,7 @@ interface LedgerModule {
   previewPaste(text: string): Promise<Payment | null>;
   canLearn(text: string): Promise<boolean>;
   savePaste(text: string, amount: string, direction: Direction, merchant: string, date: string, status: Payment['status'], learn: boolean): Promise<number>;
+  manageFriend(change: FriendChange): Promise<void>;
   addFriend(name: string): Promise<string>;
   editEntry(id: number, draft: ManualEntry): Promise<string>;
   deleteEntry(id: number): Promise<string>;

@@ -9,7 +9,7 @@ interface Props {
   month: string;
   entries: Entry[];
   categories: Category[];
-  friends: string[];
+  friendPicker: ReactNode;
   amount: string;
   merchant: string;
   details: EntryDetails;
@@ -27,7 +27,7 @@ const labels = {
   expense: 'Paid to', income: 'Received from', lent: 'Lent to', owed: 'Who do you owe?', transfer: 'Account or name',
 };
 
-export function QuickEntry({ month, entries, categories, friends, amount, merchant, details, customLabel,
+export function QuickEntry({ month, entries, categories, friendPicker, amount, merchant, details, customLabel,
   onAmount, onMerchant, onCategory, onType, onPicker, onFocus, typeOptions }: Props) {
   const { styles, colors, screenReader } = useTheme();
   const payeeInput = useRef<TextInput>(null);
@@ -62,7 +62,7 @@ export function QuickEntry({ month, entries, categories, friends, amount, mercha
 
   const query = keyOf(merchant);
   const people = type === 'lent' || type === 'owed';
-  const suggestions = [...new Set(people ? [...names, ...friends] : names)]
+  const suggestions = names
     .filter(name => keyOf(name).includes(query) && keyOf(name) !== query).slice(0, 5);
   const suggested = matches.get(query);
   const first = ranked.find(item => item.id === (categoryId ?? suggested));
@@ -93,7 +93,7 @@ export function QuickEntry({ month, entries, categories, friends, amount, mercha
       <TextInput ref={payeeInput} accessibilityLabel={labels[type]} returnKeyType="done" value={merchant} onChangeText={onMerchant} onFocus={onFocus}
         placeholder={people ? 'Person or business' : type === 'expense' ? 'e.g. Corner Café' : 'Name'}
         placeholderTextColor={colors.muted} style={styles.input} />
-      {suggestions.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled"
+      {people ? friendPicker : suggestions.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRail}>
         {suggestions.map(name => <Pressable key={name} accessibilityRole="button" onPress={() => onMerchant(name)}
           style={[styles.iconLabel, local.name]}>

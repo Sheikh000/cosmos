@@ -18,6 +18,7 @@ export function TransactionSummary({ entry, data, edit, split, busy }: {
   const label = entry.kind === 'obligation' ? 'Amount owed' : status !== 'Completed' ? 'Payment amount' :
     entry.direction === 'credit' ? 'Received' : entry.splitPaise ? 'Total paid' : 'Paid';
   const info = [
+    ['Payment name', entry.personName && entry.personName !== entry.merchant ? entry.merchant : null],
     ['Bank', entry.bank], ['Account', entry.account && '•• ' + entry.account], ['Reference', entry.reference],
     ['Purpose', entry.purpose], ['Tags', entry.tags], ['Notes', entry.notes],
   ].filter(([, value]) => value);

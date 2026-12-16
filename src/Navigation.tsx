@@ -3,11 +3,11 @@ import mark from '../assets/cosmos-mark.png';
 import { Icon, type IconName } from './icons';
 import { useTheme } from './theme';
 
-const items = ['Home', 'Activity', 'Add', 'People', 'Insights'] as const;
+const items = ['Home', 'Activity', 'Add', 'Friends', 'Insights'] as const;
 export type Tab = Exclude<typeof items[number], 'Add'> | 'Settings';
 const icons: Record<Exclude<Tab, 'Settings'>, IconName> = {
   Home: 'home-variant-outline', Activity: 'swap-vertical',
-  People: 'account-group-outline', Insights: 'chart-line',
+  Friends: 'account-group-outline', Insights: 'chart-line',
 };
 
 export function TopBar({ tab, onSettings, onBack }: {
