@@ -10,10 +10,13 @@ internal object CsvLedger {
     "Category", "Purpose", "Tags", "Notes", "Bank", "Account suffix", "Reference",
     "Entry ID", "Classification", "Category color", "Category icon", "Time basis", "Split friend", "Friend share INR", "Group shares INR",
     "Friend ID", "Share IDs", "Parent ID", "Nickname", "Archived", "Reminder", "Payment key", "UPI",
+    "Group ID", "Member IDs", "Payer ID", "Recipient ID", "Portions paise", "Linked payment ID",
+    "Group amount INR", "Group name", "Group members", "Paid by", "Paid to", "Group shares",
   )
 
   fun write(writer: Writer, entries: List<Entry>, categories: List<Category>, types: List<TransactionType>,
-    friends: List<Friend> = emptyList(), matches: List<PaymentMatch> = emptyList(), upi: Set<Long> = emptySet()) {
+    friends: List<Friend> = emptyList(), matches: List<PaymentMatch> = emptyList(), upi: Set<Long> = emptySet(),
+    groups: List<ExpenseGroup> = emptyList(), events: List<GroupEvent> = emptyList()) {
     val categoryById = categories.associateBy { it.id }
     val typeNames = types.associate { it.id to it.name }
     writer.write("\uFEFF")
@@ -27,6 +30,23 @@ internal object CsvLedger {
       "Reminder" to friend.reminder,
     ))
     for (match in matches) metadata(mapOf("Kind" to "match", "Payment key" to match.identifier, "Friend ID" to match.friendId))
+    val directory = FriendDirectory(friends)
+    fun label(id: String) = if (id == SELF) "You" else directory.label(directory.account(id))
+    for (group in groups) metadata(mapOf("Kind" to "group", "Name" to group.title, "Group ID" to group.groupId,
+      "Member IDs" to group.memberIds, "Group members" to group.members().joinToString(", ", transform = ::label)))
+    val groupNames = groups.associate { it.groupId to it.title }
+    val reversed = entries.filter { it.reversed }.mapNotNull { it.portableId }.toSet()
+    for (event in events.asReversed()) {
+      if (event.removed) continue
+      metadata(mapOf("Kind" to if (event.recipient == null) "group expense" else "group settlement",
+        "Date" to Instant.ofEpochMilli(event.time).atZone(reportZone).toLocalDate().toString(),
+        "Name" to event.title, "Group ID" to event.groupId, "Entry ID" to event.eventId,
+        "Group name" to groupNames[event.groupId], "Status" to if (event.paymentId in reversed) "reversed" else "posted",
+        "Group amount INR" to BigDecimal.valueOf(event.paise, 2).toPlainString(),
+        "Payer ID" to event.payer, "Recipient ID" to event.recipient, "Portions paise" to event.portions,
+        "Linked payment ID" to event.paymentId, "Paid by" to label(event.payer), "Paid to" to event.recipient?.let(::label),
+        "Group shares" to event.shares().entries.joinToString(", ") { label(it.key) + " " + BigDecimal.valueOf(it.value, 2).toPlainString() }))
+    }
     for (entry in entries) {
       val at = Instant.ofEpochMilli(entry.visibleTime).atZone(reportZone)
       val status = when {
@@ -46,7 +66,7 @@ internal object CsvLedger {
         entry.groupShares, entry.personId, entry.shareIds, null, null, null, null,
         entry.merchantKey.takeIf { entry.id in upi }, if (entry.id in upi) "true" else null,
       )
-      writer.write(values.joinToString(",") { cell(it.orEmpty()) })
+      writer.write(headers.indices.joinToString(",") { cell(values.getOrNull(it).orEmpty()) })
       writer.write("\r\n")
     }
   }

@@ -59,12 +59,12 @@ export function Home({ month, entries, people, receive, pay, reviews, onMonth, o
     <MonthPicker month={month} onChange={onMonth} />
     <View {...swipe.panHandlers} style={[styles.spendingCard, local.card, { backgroundColor: night ? '#103F36' : '#085344' }]}>
       <Pressable accessibilityRole="button" accessibilityHint="Open spending insights"
-        accessibilityLabel={['Total spent ' + money(total), comparison,
+        accessibilityLabel={['Your spending ' + money(total), comparison,
           count + (count === 1 ? ' expense' : ' expenses'),
           count && days > 1 ? 'Highest daily spend ' + money(peak) + ' on day ' + (daily.indexOf(peak) + 1) : '']
           .filter(Boolean).join(', ')} onPress={onInsights}>
         <View style={styles.split}>
-          <Text style={[styles.buttonText, local.light]}>Total spent · {count} {count === 1 ? 'expense' : 'expenses'}</Text>
+          <Text style={[styles.buttonText, local.light]}>Your spending · {count} {count === 1 ? 'expense' : 'expenses'}</Text>
           <Icon name="chart-line" size={22} color="#A2F4D0" />
         </View>
         <Transition key={total}>

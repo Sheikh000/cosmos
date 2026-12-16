@@ -20,6 +20,7 @@ interface Props {
   onRule: (rule: PayeeRule, categoryId: number | null) => void;
   onCategories: () => void;
   onTypes: () => void;
+  onBackup: (restore: boolean) => void;
   onExport: () => void;
   onImport: () => void;
 }
@@ -76,7 +77,7 @@ function RuleList({ data, busy, onRule }: Pick<Props, 'data' | 'busy' | 'onRule'
 }
 
 export function Settings({ coverage, data, busy, month, onMonth, onCapture, onScan, onPattern, onRule,
-  onCategories, onTypes, onExport, onImport }: Props) {
+  onCategories, onTypes, onBackup, onExport, onImport }: Props) {
   const { styles, colors, choice, selectTheme } = useTheme();
   const [expanded, setExpanded] = useState('');
   function group(title: string, children: ReactNode) {
@@ -123,11 +124,11 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
     {(coverage.smsBuild || data.patterns.length > 0) && group('Automation', <>
       {coverage.smsBuild && <>
         {row('message-text-outline', 'Automatic SMS capture', coverage.receive ? 'On' : 'Off', <>
-          <Text style={styles.body}>Cosmos reads incoming messages on this phone to record UPI payments. Manage SMS access in Android permissions.</Text>
+          <Text style={styles.body}>Record UPI payments from incoming SMS on this phone.</Text>
           {action(coverage.receive ? 'Manage permissions' : 'Enable capture', onCapture)}
         </>)}
         {row('calendar-sync-outline', 'Import past messages', monthLabel(month), <>
-          <Text style={styles.body}>Choose a month and review matching payment alerts before importing.</Text>
+          <Text style={styles.body}>Review payment alerts before importing.</Text>
           <MonthPicker month={month} onChange={onMonth} />
           {action(busy ? 'Scanning…' : 'Preview messages', onScan)}
         </>)}
@@ -148,20 +149,27 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
       {row('account-cog-outline', 'Payee rules', String(data.rules?.length ?? 0), <RuleList data={data} busy={busy} onRule={onRule} />)}
     </>)}
     {group('Your data', <>
+      {row('shield-lock-outline', 'Backup and restore', 'Encrypted', <>
+        <Text style={styles.body}>Save everything locally or replace this ledger from a backup.</Text>
+        {action('Create backup', () => onBackup(false))}
+        <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => onBackup(true)}>
+          <Text style={styles.buttonText}>Restore backup</Text>
+        </Pressable>
+      </>)}
       {row('file-export-outline', 'Export transactions', 'CSV', <>
-        <Text style={styles.body}>Export all transactions, friends, linked accounts, reminders and saved UPI matches. Payment formats and category rules stay on this phone.</Text>
+        <Text style={styles.body}>Save transactions, friends, groups, member shares and settlements. Use a backup for rules, formats and settings.</Text>
         <Text style={styles.small}>The file contains financial details. Choose a private location.</Text>
         {action('Save CSV', onExport)}
       </>)}
       {row('file-import-outline', 'Import transactions', 'CSV', <>
-        <Text style={styles.body}>Preview entries, profiles, UPI matches and skipped rows. Existing profiles and transactions stay in place.</Text>
+        <Text style={styles.body}>Preview transactions, groups and skipped rows. Existing records stay in place.</Text>
         {action('Choose CSV', onImport)}
       </>)}
     </>)}
     {group('About', <>
       {row('shield-lock-outline', 'Privacy and storage', '', <>
         <Text style={styles.body}>Cosmos processes payments and stores your ledger on this phone. Clearing app data or uninstalling Cosmos erases the local ledger.</Text>
-        <Text style={styles.body}>CSV exports are separate files. You control where they are saved and who can access them.</Text>
+        <Text style={styles.body}>Backups are encrypted. CSV files are readable by anyone with access.</Text>
       </>)}
       {row('information-outline', 'About Cosmos', version,
         <Text style={styles.body}>{coverage.smsBuild ? 'Cosmos SMS' : 'Cosmos'} tracks UPI payments, personal spending and shared expenses offline. Amounts are in rupees and dates follow Indian Standard Time.</Text>)}

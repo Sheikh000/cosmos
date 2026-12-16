@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class UpiCaptureModule : Module() {
+  private val backup by lazy { LedgerBackup(context().applicationContext) }
+  private lateinit var backupWriter: AppContextActivityResultLauncher<String, Uri?>
+  private lateinit var backupReader: AppContextActivityResultLauncher<String, Uri?>
   private var observerJob: Job? = null
   private lateinit var csvReader: AppContextActivityResultLauncher<String, Uri?>
   private var csvPreview: Pair<String, CsvInput>? = null
@@ -40,8 +43,31 @@ class UpiCaptureModule : Module() {
     Events("onLedgerChange")
 
     RegisterActivityContracts {
-      csvLauncher = registerForActivityResult(CsvDocument(create = true))
-      csvReader = registerForActivityResult(CsvDocument(create = false))
+      csvLauncher = registerForActivityResult(LocalDocument(create = true))
+      csvReader = registerForActivityResult(LocalDocument(create = false))
+      backupWriter = registerForActivityResult(LocalDocument(create = true, backup = true))
+      backupReader = registerForActivityResult(LocalDocument(create = false, backup = true))
+    }
+
+    AsyncFunction("exportBackup").Coroutine<Boolean, String> { password ->
+      val name = "Cosmos-${LocalDate.now(reportZone)}.cosmos"
+      val uri = backupWriter.launch(name) ?: return@Coroutine false
+      withContext(Dispatchers.IO) { backup.export(uri, password) }
+      true
+    }
+    AsyncFunction("previewBackup").Coroutine<Map<String, Any>?, String> { password ->
+      val uri = backupReader.launch("") ?: return@Coroutine null
+      withContext(Dispatchers.IO) { backup.preview(uri, password) }
+    }
+    AsyncFunction("discardBackup") { backup.discard() }
+    AsyncFunction("restoreBackup").Coroutine<Unit, String> { token ->
+      withContext(Dispatchers.IO) {
+        backup.restore(token) {
+          pendingUndo = null
+          csvPreview = null
+          preview = null
+        }
+      }
     }
 
     AsyncFunction("exportCsv").Coroutine<Int?> {
@@ -66,7 +92,7 @@ class UpiCaptureModule : Module() {
         csvPreview = token to input
         mapOf(
           "token" to token, "added" to summary.added, "duplicates" to summary.duplicates,
-          "profiles" to summary.profiles, "matches" to summary.matches, "ambiguous" to summary.ambiguous,
+          "groups" to summary.groups, "events" to summary.events, "profiles" to summary.profiles, "matches" to summary.matches, "ambiguous" to summary.ambiguous,
           "invalid" to input.invalid, "inferred" to input.inferred,
         )
       }
@@ -76,14 +102,14 @@ class UpiCaptureModule : Module() {
       val input = requireNotNull(csvPreview?.takeIf { it.first == token }) { "Choose the CSV again to refresh the preview." }
       val summary = ledger().mergeCsv(input.second, apply = true)
       csvPreview = null
-      mapOf("added" to summary.added, "duplicates" to summary.duplicates, "profiles" to summary.profiles, "matches" to summary.matches)
+      mapOf("added" to summary.added, "duplicates" to summary.duplicates, "groups" to summary.groups, "events" to summary.events, "profiles" to summary.profiles, "matches" to summary.matches)
     }
 
     OnStartObserving {
       val database = LedgerDatabase.get(context())
       observerJob = CoroutineScope(Dispatchers.IO).launch {
         database.invalidationTracker.createFlow(
-          "transactions", "categories", "parsing_patterns", "transaction_types", "rules", emitInitialState = false,
+          "transactions", "categories", "parsing_patterns", "transaction_types", "rules", "expense_groups", "group_events", emitInitialState = false,
         ).collect { sendEvent("onLedgerChange", emptyMap<String, Any>()) }
       }
     }
@@ -182,6 +208,7 @@ class UpiCaptureModule : Module() {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context().startActivity(intent)
     }
+    AsyncFunction("saveGroup") { draft: GroupDraft -> ledger().saveGroup(draft) }
     AsyncFunction("manageFriend") { change: FriendChange -> ledger().manageFriend(change) }
     AsyncFunction("editEntry") { id: Long, draft: ManualEntry -> offerUndo(ledger().editEntry(id, draft)) }
     AsyncFunction("deleteEntry") { id: Long -> offerUndo(ledger().deleteEntry(id)) }

@@ -12,12 +12,20 @@ export const personal = (entry: Entry) => entry.amountPaise - entry.splitPaise;
 export const keyOf = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 export const tagsOf = (entry: Entry) => entry.tags.split(',').map(tag => tag.trim()).filter(Boolean);
 
+// Positive means the friend owes you. Reverse the old entry before previewing an edit.
+export function balanceBeforeRepayment(person: PersonBalance, entry?: Entry) {
+  const net = person.receivable - person.payable;
+  if (!entry || !person.entries.some(row => row.id === entry.id)) return net;
+  if (entry.kind === 'repayment') return net + (entry.direction === 'credit' ? entry.amountPaise : -entry.amountPaise);
+  return net + (entry.classification === 'lent' ? -entry.amountPaise : entry.amountPaise);
+}
+
 export function summarize(entries: Entry[], month: string, days: number, tag: string, people: PersonBalance[] = []) {
   const daily = Array<number>(days).fill(0);
   const categories = new Map<number, { sum: number; payments: Entry[] }>();
   const paymentsByDay = new Map<number, Entry[]>();
   const friends = new Map<string, { name: string; covered: number; received: number; repaid: number }>();
-  let paid = 0, covered = 0, received = 0, repaid = 0, credits = 0, refunds = 0, lent = 0, owed = 0;
+  let paid = 0, paidByOthers = 0, covered = 0, received = 0, repaid = 0, credits = 0, refunds = 0, lent = 0, owed = 0;
   let count = 0;
   const owners = new Map<string, PersonBalance>();
   for (const person of people) {
@@ -49,11 +57,12 @@ export function summarize(entries: Entry[], month: string, days: number, tag: st
       category.sum += amount;
       category.payments.push(entry);
       categories.set(id, category);
-      if (entry.splitPaise > 0) {
-        paid += entry.amountPaise;
-        covered += entry.splitPaise;
-        for (const share of entry.shares) friend(share.friendId, share.name).covered += share.paise;
-      }
+      if (entry.groupId && entry.personId) paidByOthers += amount;
+    }
+    if (entry.splitPaise > 0 && entry.kind === 'payment' && entry.classification === 'expense' && entry.direction === 'debit') {
+      paid += entry.amountPaise;
+      covered += entry.splitPaise;
+      for (const share of entry.shares) friend(share.friendId, share.name).covered += share.paise;
     }
     if (entry.kind === 'repayment') {
       const name = entry.personName ?? entry.merchant;
@@ -72,7 +81,7 @@ export function summarize(entries: Entry[], month: string, days: number, tag: st
   }
   let total = 0;
   const cumulative = daily.map(value => (total += value));
-  return { total, count, cumulative, categories, paymentsByDay, paid, covered, friends, received, repaid, credits, refunds, lent, owed };
+  return { total, count, cumulative, categories, paymentsByDay, paid, paidByOthers, covered, friends, received, repaid, credits, refunds, lent, owed };
 }
 
 export function merchantsFor(entries: Entry[]) {

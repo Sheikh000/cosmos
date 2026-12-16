@@ -30,7 +30,7 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
   return <>
     <View style={styles.panel}>
       <View style={styles.split}>
-        <Text style={styles.rowTitle}>You</Text><Text style={styles.small}>Included</Text>
+        <Text style={styles.rowTitle}>Your share</Text><Text style={styles.small}>Included</Text>
       </View>
       {participants.map(person => <Pressable key={person.name} accessibilityRole="button"
         accessibilityLabel={'Remove ' + person.name} style={[styles.optionRow, styles.recentDivider]}
@@ -76,7 +76,7 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
       </Pressable>)}
     </View>
     <View style={styles.panel}>
-      <View style={styles.split}><Text style={styles.rowTitle}>You</Text>
+      <View style={styles.split}><Text style={styles.rowTitle}>Your share</Text>
         <Text style={styles.amount}>{valid ? money(mine) : '—'}</Text>
       </View>
       {shares.map((share, index) => <View key={share.name} style={[styles.split, styles.recentDivider, local.share]}>
@@ -87,11 +87,10 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
             onFocus={onFocus} selectTextOnFocus onChangeText={value => changeAmount(index, value)} />}
       </View>)}
     </View>
-    {!equal && <Text style={styles.small}>Enter each friend’s share. The remaining amount is yours.</Text>}
+    {!equal && <Text style={styles.small}>The rest of the bill is your share.</Text>}
     <View style={styles.panel} accessibilityLiveRegion="polite">
       <View style={styles.split}><Text style={styles.body}>Total paid</Text><Text style={styles.amount}>{money(total)}</Text></View>
-      <View style={styles.split}><Text style={styles.body}>Your expense</Text><Text style={styles.amount}>{valid ? money(mine) : '—'}</Text></View>
-      <View style={styles.split}><Text style={styles.rowTitle}>You’ll receive</Text>
+      <View style={styles.split}><Text style={styles.rowTitle}>Friends owe you</Text>
         <Text style={[styles.balanceAmount, styles.accent]}>{valid ? money(total - mine) : '—'}</Text>
       </View>
     </View>

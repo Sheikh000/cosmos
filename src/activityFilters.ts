@@ -7,6 +7,7 @@ export interface Filters {
   type: 'all' | 'spent' | 'received' | 'review' | 'uncategorized' | Classification;
   category: number | null;
   person: string;
+  friendId?: string;
   minimum: string;
   maximum: string;
   from: string;
@@ -60,7 +61,9 @@ function matchesType(entry: Entry, type: Filters['type']) {
   }
 }
 
-export function groupActivity(entries: Entry[], filters: Filters, categories: Map<number, string>, types: Snapshot['types']) {
+export function groupActivity(entries: Entry[], filters: Filters, categories: Map<number, string>, types: Snapshot['types'], people: Snapshot['people']) {
+  const profile = filters.friendId && people.find(p => p.id === filters.friendId || p.aliases.some(a => a.id === filters.friendId));
+  const ids = profile ? new Set([profile.id, ...profile.aliases.map(alias => alias.id)]) : undefined;
   const query = keyOf(filters.query);
   const amountQuery = query.replace(/[₹,\s]/g, '');
   const exactAmount = /^\d+(\.\d{1,2})?$/.test(amountQuery) ? Math.round(Number(amountQuery) * 100) : null;
@@ -71,6 +74,8 @@ export function groupActivity(entries: Entry[], filters: Filters, categories: Ma
   for (const entry of entries) {
     if (!matchesType(entry, filters.type) || entry.amountPaise < min || entry.amountPaise > max) continue;
     if (filters.category !== null && (entry.categoryId ?? 0) !== filters.category) continue;
+    if (filters.friendId && !(entry.personId && ids?.has(entry.personId)) &&
+        !entry.shares.some(share => ids?.has(share.friendId))) continue;
     if (person || query) {
       const names = [entry.merchant, entry.personName, ...entry.shares.map(share => share.name)];
       if (person && !names.some(name => name && keyOf(name).includes(person))) continue;

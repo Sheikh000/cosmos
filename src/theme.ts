@@ -28,6 +28,10 @@ export function useAppTheme() {
     ledger.setTheme?.(value);
     setChoice(value);
   }, []);
+  const reloadPreferences = useCallback(() => {
+    setHidden(ledger.amountsHidden());
+    setChoice(ledger.getTheme());
+  }, []);
   const system = useColorScheme();
   const night = choice === 'system' ? system === 'dark' : choice === 'dark';
   const { reduceMotion, screenReader, highContrast } = useAccessibilityPreferences();
@@ -42,8 +46,8 @@ export function useAppTheme() {
     Manrope700: Manrope_700Bold, Manrope800: Manrope_800ExtraBold,
   });
   const styles = useMemo(() => makeStyles(colors, loaded), [colors, loaded]);
-  return useMemo(() => ({ hidden, togglePrivacy, money, night, colors, styles, choice, selectTheme, reduceMotion, screenReader }),
-    [hidden, togglePrivacy, money, night, colors, styles, choice, selectTheme, reduceMotion, screenReader]);
+  return useMemo(() => ({ hidden, togglePrivacy, reloadPreferences, money, night, colors, styles, choice, selectTheme, reduceMotion, screenReader }),
+    [hidden, togglePrivacy, reloadPreferences, money, night, colors, styles, choice, selectTheme, reduceMotion, screenReader]);
 }
 
 const light = {

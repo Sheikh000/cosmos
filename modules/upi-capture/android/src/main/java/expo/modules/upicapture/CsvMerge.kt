@@ -4,7 +4,7 @@ import java.time.Instant
 import java.util.Locale
 
 internal data class CsvPreview(val added: Int, val duplicates: Int,
-  val profiles: Int, val matches: Int, val ambiguous: Int)
+  val profiles: Int, val matches: Int, val ambiguous: Int, val groups: Int, val events: Int)
 
 internal class CsvMerge(private val dao: LedgerDao, private val apply: Boolean) {
   private val entries = dao.importIndex()
@@ -96,7 +96,64 @@ internal class CsvMerge(private val dao: LedgerDao, private val apply: Boolean) 
       recordAlias(key, inserted.id)
       added++
     }
-    return CsvPreview(added, duplicates, people.size - local.size, matches.size, ambiguous)
+    val groups = dao.expenseGroups().associateBy { it.groupId }.toMutableMap()
+    var groupCount = 0
+    for (group in input.groups) {
+      group.validate(people.keys)
+      val existing = groups[group.groupId]
+      if (existing != null) {
+        val members = (existing.memberIds.split(',') + group.memberIds.split(',')).distinct()
+        if (members.size > existing.memberIds.split(',').size) {
+          val expanded = existing.copy(memberIds = members.joinToString(","))
+          groups[group.groupId] = expanded
+          if (apply) dao.updateGroup(expanded)
+          groupCount++
+        }
+        continue
+      }
+      groups[group.groupId] = group
+      if (apply) dao.insertGroup(group)
+      groupCount++
+    }
+    val previous = dao.groupEvents()
+    val known = previous.map { it.eventId }.toSet()
+    val used = previous.mapNotNull { it.paymentId }.toMutableSet()
+    val byLocalId = ids.values.associateBy { it.id }
+    val balances = mutableMapOf<String, PairBalances>()
+    val reversedPairs = mutableSetOf<Triple<String, String, String>>()
+    fun account(event: GroupEvent, reversed: Boolean, imported: Boolean) {
+      val book = balances.getOrPut(event.groupId) { PairBalances() }
+      if (reversed) {
+        // A later bank reversal may have changed what was owed when a settlement was recorded.
+        for (other in listOfNotNull(event.recipient) + event.shares().keys) {
+          reversedPairs.add(Triple(event.groupId, other, event.payer))
+          reversedPairs.add(Triple(event.groupId, event.payer, other))
+        }
+        return
+      }
+      val to = event.recipient
+      if (imported && to != null && Triple(event.groupId, event.payer, to) !in reversedPairs) {
+        require(book.owed(event.payer, to) >= event.paise) { "Check the order and amounts of group settlements in the CSV." }
+      }
+      book.apply(event)
+    }
+    for (row in previous) if (!row.removed) account(row, row.paymentId?.let { ids[it]?.reversed } == true, false)
+    var eventCount = 0
+    for (event in input.events) {
+      if (event.eventId in known) { duplicates++; continue }
+      val group = requireNotNull(groups[event.groupId]) { "Missing group for an expense or settlement." }
+      val payment = event.paymentId?.let { id ->
+        val match = ids[id] ?: aliases["csv:$id"]?.let(byLocalId::get)
+        require(match?.portableId != null && used.add(requireNotNull(match.portableId))) { "Missing or already linked group payment." }
+        match
+      }
+      val linked = event.copy(paymentId = payment?.portableId, time = payment?.visibleTime ?: event.time)
+      linked.validate(group, payment)
+      account(linked, payment?.reversed == true, true)
+      if (apply) dao.insertGroupEvent(linked)
+      eventCount++
+    }
+    return CsvPreview(added, duplicates, people.size - local.size, matches.size, ambiguous, groupCount, eventCount)
   }
 
   private fun aliasKey(row: CsvRow): String {

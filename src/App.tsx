@@ -10,16 +10,19 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   classifications, countsAsSpending, dateKey, ledger, monthLabel,
-  type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type Scan, type Snapshot,
+  type Category, type Classification, type Coverage, type CsvPreview, type Direction, type GroupDebt, type GroupDraft, type Entry, type EntryDetails, type Payment, type PersonBalance, type Scan, type Snapshot,
 } from './ledger';
 import { TransactionRow } from './TransactionRow';
+import { Groups, GroupDetails } from './Groups';
+import { GroupPayment, GroupMembers } from './GroupForms';
+import { groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
 import { FriendPicker, hasFullName, ownsId, selectedId } from './FriendPicker';
 import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
-import { keyOf } from './spending';
+import { balanceBeforeRepayment, keyOf } from './spending';
 import { Activity } from './Activity';
 import { defaults, type Filters } from './activityFilters';
 import { PaymentSuggestions, type PaymentAction } from './PaymentSuggestions';
@@ -30,10 +33,11 @@ import { MonthPicker } from './MonthPicker';
 import Insights from './Insights';
 import { categoryIcon, categoryIcons, Icon, type IconName } from './icons';
 
+import { Backup } from './Backup';
 import { ThemeContext, useAppTheme } from './theme';
 import { Navigation, TopBar, type Tab } from './Navigation';
 
-type Sheet = 'summary' | 'split' | 'friend' | 'manual' | 'paste' | 'details' | 'person' | 'repayment' | 'categories' | 'types' | 'scan' | 'csv' | null;
+type Sheet = 'summary' | 'split' | 'friend' | 'manual' | 'paste' | 'details' | 'person' | 'repayment' | 'categories' | 'types' | 'scan' | 'csv' | 'backup' | 'restore' | 'newGroup' | 'members' | 'groupExpense' | 'groupSettlement' | null;
 
 const typeIcons: Record<Classification, IconName> = {
   expense: 'arrow-top-right',
@@ -48,7 +52,7 @@ const emptyDetails: EntryDetails = {
   purpose: '', notes: '', tags: '', remember: false,
 };
 
-const emptySnapshot: Snapshot = { entries: [], categories: [], types: [], people: [], patterns: [], rules: [] };
+const emptySnapshot: Snapshot = { groups: [], entries: [], categories: [], types: [], people: [], patterns: [], rules: [] };
 const amountPattern = /^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?$/;
 const swatchNames = ['Terracotta', 'Blue', 'Green', 'Ochre', 'Rose', 'Teal', 'Purple', 'Grey'];
 const swatches = ['#D98358', '#5279AE', '#648660', '#A27A49', '#A06684', '#548D83', '#806EB0', '#74847B'];
@@ -88,6 +92,26 @@ export default function App() {
   const [loadedMonth, setLoadedMonth] = useState<string>();
   const [coverage, setCoverage] = useState<Coverage>({ smsBuild: false, receive: false, read: false });
   const [sheet, setSheet] = useState<Sheet>(null);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [groupId, setGroupId] = useState('');
+  const [focusEvent, setFocusEvent] = useState<string>();
+  const [groupDebt, setGroupDebt] = useState<GroupDebt>();
+  const groupDirty = useRef(false);
+  const groups = data.groups ?? [];
+  const group = groups.find(item => item.id === groupId);
+  const inGroup = tab === 'Friends' && groupsOpen && !!group;
+  const groupTotals = groupBalance(groups.flatMap(item => item.debts));
+  function openGroup(id: string, focus?: string) {
+    setTab('Friends');
+    setGroupsOpen(true);
+    setGroupId(id);
+    setFocusEvent(focus);
+  }
+  useEffect(() => {
+    if (!inGroup || sheet || adding) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { setGroupId(''); return true; });
+    return () => back.remove();
+  }, [inGroup, sheet, adding]);
   const [activityFilters, setActivityFilters] = useState<Filters>(defaults);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -132,11 +156,13 @@ export default function App() {
   const [scan, setScan] = useState<Scan>();
   const [csv, setCsv] = useState<CsvPreview>();
 
+  const { reloadPreferences } = theme;
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
       const [snapshot, permissions] = await Promise.all([ledger.snapshot(month), ledger.coverage()]);
       if (requestSequence.current !== sequence) return;
+      reloadPreferences();
       setData(snapshot);
       setLoadedMonth(month);
       setCoverage(permissions);
@@ -144,7 +170,7 @@ export default function App() {
     } catch {
       if (requestSequence.current === sequence) setError('Could not load your ledger. Try reopening the app.');
     }
-  }, [month]);
+  }, [month, reloadPreferences]);
 
   useEffect(() => {
     const sequence = requestSequence;
@@ -353,14 +379,16 @@ export default function App() {
   async function applyCsv(preview: CsvPreview) {
     const result = await ledger.importCsv(preview.token);
     closeSheet();
-    showNotice(`${result.added} ${result.added === 1 ? 'entry' : 'entries'} imported. ${result.profiles} friend records and ${result.matches} UPI matches added. ${result.duplicates} ${result.duplicates === 1 ? 'duplicate' : 'duplicates'} skipped.`);
+    showNotice(`Imported ${result.added} transactions, ${result.profiles} friends and ${result.matches} matches. ` +
+      (result.groups || result.events ? `${result.groups} groups updated, ${result.events} group records added. ` : '') +
+      `${result.duplicates} duplicates skipped.`);
     await refresh();
   }
 
-  function openRepayment(entry?: Entry, name = '', flow: Direction = 'credit') {
+  function openRepayment(entry?: Entry, chosen?: PersonBalance, flow: Direction = 'credit') {
     const friend = entry?.kind === 'repayment'
       ? people.find(item => ownsId(item, entry.personId))
-      : people.find(item => item.name === name);
+      : chosen;
     const initial = {
       friendId: friend?.id ?? '',
       amount: entry ? String(entry.amountPaise / 100) : String((friend?.[flow === 'credit' ? 'receivable' : 'payable'] ?? 0) / 100),
@@ -404,12 +432,13 @@ export default function App() {
     setSheet(destination);
   }
 
-  function reviewPayment(entry: Entry, action: PaymentAction, name: string) {
+  function reviewPayment(entry: Entry, action: PaymentAction, friend: PersonBalance) {
+    const { name } = friend;
     if (action === 'repayment') {
-      openRepayment(entry, name);
+      openRepayment(entry, friend);
     } else if (action === 'split') {
       edit(entry, 'split');
-      setParticipants([{ friendId: selectedId(people, name), name, amount: '' }]);
+      setParticipants([{ friendId: friend.id, name, amount: '' }]);
       setEqualSplit(true);
     } else {
       edit(entry);
@@ -465,10 +494,10 @@ export default function App() {
   const linkedPayment = repaymentEntry && repaymentEntry.kind !== 'repayment';
   const appliedBefore = repaymentEntry?.kind === 'repayment' &&
     repaymentStart.current.friendId === repaymentId ? repaymentEntry.amountPaise : 0;
-  const available = selectedPerson
-    ? Math.max(appliedBefore, (direction === 'credit' ? selectedPerson.receivable - selectedPerson.payable :
-      selectedPerson.payable - selectedPerson.receivable) + appliedBefore) : 0;
+  const before = selectedPerson ? balanceBeforeRepayment(selectedPerson, repaymentEntry) : 0;
+  const available = Math.max(appliedBefore, direction === 'credit' ? before : -before);
   const repaymentPaise = sheet === 'repayment' ? Math.round(Number(amount.replaceAll(',', '')) * 100) : 0;
+  const after = before + (direction === 'credit' ? -repaymentPaise : repaymentPaise);
   const repaymentError = sheet !== 'repayment' || !amount.trim() ? '' :
     !amountPattern.test(amount.trim()) || !Number.isSafeInteger(repaymentPaise) || repaymentPaise <= 0
     ? 'Enter a positive amount with up to two decimal places.' : selectedPerson && repaymentPaise > available
@@ -481,7 +510,20 @@ export default function App() {
   const reviewCount = entries.filter(item => item.review).length;
   const findCategory = (id: number | null) => data.categories.find(category => category.id === id);
 
+  function saveGroup(draft: GroupDraft) {
+    void run(async () => {
+      const id = await ledger.saveGroup(draft);
+      groupDirty.current = false;
+      closeSheet();
+      await refresh();
+      openGroup(id);
+      showNotice({ create: 'Group created.', members: 'Members added.', expense: 'Group expense saved.',
+        settle: 'Settlement recorded.', remove: 'Last addition undone.' }[draft.action]);
+    });
+  }
+
   function openSummary(entry: Entry) {
+    if (entry.groupId) { closeSheet(); openGroup(entry.groupId, entry.groupEventId); return; }
     Keyboard.dismiss();
     summaryFromPerson.current = sheet === 'person';
     setSelectedEntry(entry);
@@ -721,6 +763,11 @@ export default function App() {
   }
 
   function goBack() {
+    if (sheet === 'newGroup' || sheet === 'members' || sheet === 'groupExpense' || sheet === 'groupSettlement') {
+      leaveDraft(groupDirty.current, () => { groupDirty.current = false; closeSheet(); });
+      return;
+    }
+    if (sheet === 'restore') void ledger.discardBackup();
     if (picker) { setPicker(null); return; }
     if (sheet === 'categories' && categoryDraft) {
       const saved = findCategory(categoryDraft.id);
@@ -789,12 +836,34 @@ export default function App() {
   }
 
   function sheetBody(): ReactNode {
+    const form = { save: saveGroup, busy, onFocus: revealFocusedField, dirty: () => { groupDirty.current = true; } };
+    if (sheet === 'newGroup' || sheet === 'members') return <GroupMembers {...form} people={people}
+      group={sheet === 'members' ? group : undefined} />;
+    if ((sheet === 'groupExpense' || sheet === 'groupSettlement') && group) return <GroupPayment {...form}
+      group={group} entries={entries} debt={sheet === 'groupSettlement' ? groupDebt : undefined} />;
+    if (sheet === 'backup' || sheet === 'restore') return <Backup restore={sheet === 'restore'} busy={busy}
+      run={run} onFocus={revealFocusedField} finish={async restored => {
+        if (restored) {
+          Toast.hide();
+          setActivityFilters(defaults);
+          setGroupId('');
+          setGroupsOpen(false);
+          setScan(undefined);
+          setCsv(undefined);
+          setData(emptySnapshot);
+          setLoadedMonth(undefined);
+          reloadPreferences();
+          await refresh();
+        }
+        closeSheet();
+        showNotice(restored ? 'Backup restored.' : 'Encrypted backup saved.');
+      }} />;
     if (sheet === 'split') return splitEditor();
     if (sheet === 'summary' && currentEntry) return (
       <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => revealForEdit(() => edit(currentEntry))}
         split={() => revealForEdit(() => edit(currentEntry, 'split'))}>
         <PaymentSuggestions key={currentEntry.id} entry={currentEntry} people={people} busy={busy}
-          review={(action, name) => revealForEdit(() => reviewPayment(currentEntry, action, name))}
+          review={(action, friend) => revealForEdit(() => reviewPayment(currentEntry, action, friend))}
           remember={change => { void run(async () => {
             await ledger.manageFriend(change);
             await refresh();
@@ -866,7 +935,6 @@ export default function App() {
         {details.classification === 'expense' && (!splitBill || splitting) && splitButton('manual')}
         {dateField()}
         {detailFields(Boolean(merchant.trim()) && details.classification !== 'owed')}
-        {button('Paste payment message', () => confirmDiscard(openPaste), false, busy, 'clipboard-text-outline')}
       </>
     );
     if (sheet === 'paste') return (
@@ -918,7 +986,8 @@ export default function App() {
       </>
     );
     if (sheet === 'person') return person && (
-      <PersonDetails key={person.id} person={person} people={people}
+      <PersonDetails key={person.id} person={person} people={people} groups={groups}
+        openGroup={id => { closeSheet(); openGroup(id); }}
         manage={change => { void run(async () => {
           await ledger.manageFriend(change);
           await refresh();
@@ -929,11 +998,12 @@ export default function App() {
             link: 'Account linked.', unlink: 'Account unlinked.', merge: 'Friends merged. Unlink in Linked accounts to undo.',
           }[change.action]);
         }); }} record={openManual} open={openSummary}
-        repay={flow => revealForEdit(() => openRepayment(undefined, person.name, flow))} />
+        repay={flow => revealForEdit(() => openRepayment(undefined, person, flow))} />
     );
     if (sheet === 'repayment') {
       const matching = people.filter(item => {
-        const balance = direction === 'credit' ? item.receivable : item.payable;
+        const net = balanceBeforeRepayment(item, repaymentEntry);
+        const balance = direction === 'credit' ? net : -net;
         return item === selectedPerson || (linkedPayment ? balance >= repaymentEntry.amountPaise : balance > 0);
       });
       return (
@@ -947,8 +1017,8 @@ export default function App() {
               </View>}
             {!matching.length && <Text style={styles.body}>No eligible balance for this payment.</Text>}
             {selectedPerson && <View style={styles.split}>
-              <Text style={styles.small}>Before this repayment</Text>
-              <Text style={styles.balanceAmount}>{formatMoney(available)}</Text>
+              <Text style={styles.small}>{before === 0 ? 'Settled before payment' : before > 0 ? 'They owed you' : 'You owed them'}</Text>
+              <Text style={styles.balanceAmount}>{formatMoney(Math.abs(before))}</Text>
             </View>}
           </View>
           {linkedPayment ? <Text style={styles.heroAmount}>{formatMoney(repaymentEntry.amountPaise)}</Text> : <>
@@ -1056,13 +1126,14 @@ export default function App() {
           <Text style={styles.heroLabel}>New entries ready to import</Text>
         </View>
         <View style={styles.panel}>
+          {(csv.groups > 0 || csv.events > 0) && <Text style={styles.body}>{csv.groups} new or updated groups · {csv.events} group expenses and settlements</Text>}
           <Text style={styles.body}>{csv.profiles} new friend or account records · {csv.matches} new UPI matches</Text>
           {csv.ambiguous > 0 && <Text style={styles.error}>{csv.ambiguous} rows will be skipped because a friend is missing or ambiguous.</Text>}
           <Text style={styles.body}>{csv.duplicates} {csv.duplicates === 1 ? 'duplicate' : 'duplicates'} will be skipped.</Text>
           {csv.invalid > 0 && <Text style={styles.body}>{csv.invalid} {csv.invalid === 1 ? 'row could' : 'rows could'} not be read and will be skipped.</Text>}
           {csv.inferred > 0 && <Text style={styles.body}>Some custom types in this older CSV will use the expense or income treatment.</Text>}
         </View>
-        {button('Import CSV', () => { void run(() => applyCsv(csv)); }, true, busy || csv.added + csv.profiles + csv.matches === 0, 'database-import-outline')}
+        {button('Import CSV', () => { void run(() => applyCsv(csv)); }, true, busy || csv.added + csv.profiles + csv.matches + csv.groups + csv.events === 0, 'database-import-outline')}
       </>
     );
     if (sheet === 'scan' && scan) return (
@@ -1134,6 +1205,9 @@ export default function App() {
     repayment: linkedPayment ? 'Link repayment' : repaymentEntry ? 'Edit repayment' : 'Record repayment',
     categories: categoryDraft ? (categoryDraft.id ? 'Edit category' : 'Add category') : 'Categories',
     types: 'Custom transaction types',
+    newGroup: 'New group', members: 'Add members', groupExpense: 'Group expense', groupSettlement: 'Settle up',
+    backup: 'Create backup',
+    restore: 'Restore backup',
     csv: 'CSV import preview',
     scan: 'Month sync preview',
   };
@@ -1148,7 +1222,11 @@ export default function App() {
         <TopBar tab={tab} onSettings={() => { previousTab.current = tab; setTab('Settings'); }}
           onBack={() => setTab(previousTab.current)} />
         <Transition key={tab} fill>
-        {tab === 'Activity' ? (
+        {inGroup && group ? <GroupDetails key={group.id + (focusEvent ?? '')} group={group} focus={focusEvent}
+          back={() => setGroupId('')} addMembers={() => setSheet('members')}
+          settle={debt => revealForEdit(() => { setGroupDebt(debt); setSheet('groupSettlement'); })}
+          remove={event => { if (!busy) saveGroup({ action: 'remove', groupId: group.id, eventId: event.id }); }} /> :
+        tab === 'Activity' ? (
           <Activity data={data} month={month} onMonth={setMonth} filters={activityFilters} onChange={setActivityFilters}
             loading={loadedMonth !== month} error={error} retry={() => { void refresh(); }} onOpen={openSummary} />
         ) : (
@@ -1157,20 +1235,33 @@ export default function App() {
           {tab === 'Insights' && <MonthPicker month={month} onChange={setMonth} />}
           {loadedMonth !== month && tab !== 'Settings' && tab !== 'Friends' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
           {tab === 'Home' && (
-            <Home key={month} month={month} entries={entries} people={people} receive={lentBalance} pay={owedBalance}
-              reviews={reviewCount} onMonth={setMonth} onPeople={() => setTab('Friends')} onInsights={() => setTab('Insights')}
+            <Home key={month} month={month} entries={entries} people={people} receive={lentBalance + groupTotals.receive} pay={owedBalance + groupTotals.pay}
+              reviews={reviewCount} onMonth={setMonth} onPeople={() => { setGroupId(''); setGroupsOpen(!lentBalance && !owedBalance && !!groups.length); setTab('Friends'); }} onInsights={() => setTab('Insights')}
               onActivity={type => { setActivityFilters({ ...defaults, type }); setTab('Activity'); }}>
               {entries.length ? <View style={styles.recentList}>{rows(entries.slice(0, 5))}</View> :
-                emptyState('receipt-text-outline', 'No transactions this month', 'Tap + to add a payment or paste an alert.')}
+                emptyState('receipt-text-outline', 'No transactions this month', 'Tap + and choose Expense to record a payment.')}
             </Home>
           )}
-          {tab === 'Friends' && (
-            <People people={people} receive={lentBalance} pay={owedBalance} record={openManual}
+          {tab === 'Friends' && <>
+            <View style={styles.split}>
+              {['Friends', 'Groups'].map((label, i) => <Pressable key={label} accessibilityRole="tab"
+                accessibilityState={{ selected: groupsOpen === !!i }} onPress={() => { setGroupsOpen(!!i); setGroupId(''); }}
+                style={({ pressed }) => [styles.button, styles.grow, groupsOpen === !!i && styles.chipSelected, pressed && styles.pressed]}>
+                <Text style={[styles.buttonText, groupsOpen === !!i && styles.accent]}>{label}</Text>
+              </Pressable>)}
+            </View>
+            {groupsOpen ? <Groups groups={groups} create={() => setSheet('newGroup')} open={openGroup} /> : <>
+            {!!(groupTotals.receive || groupTotals.pay) && <Pressable accessibilityRole="button" style={styles.optionRow} onPress={() => setGroupsOpen(true)}>
+              <Text style={[styles.small, styles.grow]}>Groups · Receive {formatMoney(groupTotals.receive)} · Pay {formatMoney(groupTotals.pay)}</Text>
+              <Icon name="chevron-right" color={colors.accent} size={20} />
+            </Pressable>}
+            <People people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
               open={id => { setPersonId(id); setSheet('person'); }}
               add={() => { setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />
-          )}
+            </>}
+          </>}
           {tab === 'Insights' && <Insights key={month} month={month} entries={entries} categories={data.categories}
-            people={people} styles={styles} colors={colors} renderPayments={rows}
+            people={people} groupTotals={groupTotals} styles={styles} colors={colors} renderPayments={rows}
             openPerson={id => { setPersonId(id); setSheet('person'); }} />}
           </>}
           {tab === 'Settings' && (
@@ -1191,6 +1282,7 @@ export default function App() {
                 await refresh();
                 showNotice(categoryId === null ? 'Payee rule removed.' : 'Payee rule updated.');
               }); }}
+              onBackup={restore => setSheet(restore ? 'restore' : 'backup')}
               onExport={() => { void run(async () => {
                 const count = await ledger.exportCsv();
                 if (count !== null) showNotice('CSV saved with ' + count + (count === 1 ? ' entry.' : ' entries.'));
@@ -1200,8 +1292,9 @@ export default function App() {
         </ScrollView>
         )}
         </Transition>
-        <Navigation tab={tab} onSelect={setTab} onAdd={() => setAdding(true)} onHeight={setNavHeight} />
-        {adding && <AddMenu people={people} close={() => setAdding(false)}
+        <Navigation tab={tab} onSelect={next => { setGroupId(''); setTab(next); }}
+          onAdd={() => inGroup ? revealForEdit(() => setSheet('groupExpense')) : setAdding(true)} onHeight={setNavHeight} />
+        {adding && <AddMenu people={people} groups={groups} openGroup={id => { setAdding(false); openGroup(id); }} close={() => setAdding(false)}
           choose={action => {
             setAdding(false);
             if (action === 'paste') openPaste();
@@ -1211,7 +1304,7 @@ export default function App() {
           repay={friend => revealForEdit(() => {
             setAdding(false);
             setPersonId(friend.id);
-            openRepayment(undefined, friend.name, friend.receivable ? 'credit' : 'debit');
+            openRepayment(undefined, friend, friend.receivable ? 'credit' : 'debit');
           })} />}
         <Toast animationConfig={{ type: 'timing', duration: reduceMotion ? 0 : 180 }} config={{ ledger: ({ text1, props }) => <View style={[styles.notice, styles.split]}>
           <Text accessibilityLiveRegion={screenReader ? 'none' : 'polite'} style={[styles.rowTitle, styles.grow]}>{hidden && text1?.includes('₹') ? 'Changes saved.' : text1}</Text>
@@ -1248,8 +1341,8 @@ export default function App() {
                 {!!repaymentError && <Text accessibilityLiveRegion="polite" style={styles.error}>{repaymentError}</Text>}
                 {selectedPerson && !repaymentError && !!amount.trim() &&
                   <View style={styles.split} accessibilityLiveRegion="polite">
-                    <Text style={styles.small}>{direction === 'credit' ? 'Still to receive' : 'Still to pay'}</Text>
-                    <Text style={[styles.balanceAmount, styles.accent]}>{formatMoney(available - repaymentPaise)}</Text>
+                    <Text style={styles.small}>{after === 0 ? 'Settled after saving' : after > 0 ? 'They’ll owe you' : 'You’ll owe them'}</Text>
+                    <Text style={[styles.balanceAmount, styles.accent, { flexShrink: 1 }]}>{formatMoney(Math.abs(after))}</Text>
                   </View>}
                 {button(linkedPayment ? 'Link repayment' : 'Save repayment', () => { void run(saveRepayment); },
                   true, busy || !selectedPerson || !amount.trim() || !!repaymentError, 'check')}

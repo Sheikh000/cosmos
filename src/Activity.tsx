@@ -49,14 +49,14 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
   const names = useMemo(() => new Map([[0, 'Uncategorized'] as const,
     ...data.categories.map(item => [item.id, item.name] as const)]), [data.categories]);
   const source = wide ? history : data.entries;
-  const sections = useMemo(() => groupActivity(source ?? [], filters, names, data.types),
-    [source, filters, names, data.types]);
+  const sections = useMemo(() => groupActivity(source ?? [], filters, names, data.types, data.people),
+    [source, filters, names, data.types, data.people]);
   const count = sections.reduce((sum, section) => sum + section.data.length, 0);
   const quick = ['all', 'spent', 'received'] as const;
   const details = [
     quick.some(key => key === filters.type) ? null : typeLabels[filters.type],
     filters.category === null ? null : names.get(filters.category) ?? 'Unknown category',
-    filters.person.trim(),
+    filters.friendId ? data.people.find(p => p.id === filters.friendId || p.aliases.some(a => a.id === filters.friendId))?.name ?? 'Unavailable friend' : filters.person.trim(),
     filters.minimum && (hidden ? 'Minimum set' : 'From ₹' + filters.minimum),
     filters.maximum && (hidden ? 'Maximum set' : 'Up to ₹' + filters.maximum),
   ].filter(Boolean);
@@ -123,7 +123,7 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
       </View>}
       renderItem={({ item, index, section }) => <TransactionRow item={item} category={categories.get(item.categoryId ?? 0)}
         types={data.types} when={paymentTime(item)} first={!index} last={index === section.data.length - 1} onOpen={onOpen} />} />
-    {options && <ActivityOptions filters={filters} month={month} categories={data.categories}
+    {options && <ActivityOptions people={data.people} filters={filters} month={month} categories={data.categories}
       close={() => setOptions(false)} apply={values => { setOptions(false); onChange(values); }} />}
   </View>;
 }

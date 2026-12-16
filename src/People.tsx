@@ -4,7 +4,8 @@ import { FriendManager } from './FriendManager';
 import { Avatar, FriendProfile, reminderLabel } from './FriendProfile';
 import { matchesFriend, ownsId } from './FriendPicker';
 import { Icon } from './icons';
-import { type Direction, type FriendChange, type Entry, type PersonBalance } from './ledger';
+import { type Direction, type ExpenseGroup, type FriendChange, type Entry, type PersonBalance } from './ledger';
+import { friendGroups } from './groupMath';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
@@ -30,7 +31,8 @@ function balances(person: PersonBalance) {
   ].filter(row => row.value !== 0);
 }
 
-export function People({ people, receive, pay, open, add, record }: {
+export function People({ people, groups, receive, pay, open, add, record }: {
+  groups: ExpenseGroup[];
   people: PersonBalance[]; receive: number; pay: number;
   open: (id: string) => void; add: () => void; record: RecordMoney;
 }) {
@@ -39,22 +41,24 @@ export function People({ people, receive, pay, open, add, record }: {
   const [filter, setFilter] = useState<typeof filters[number]>('All');
   const [showSettled, setShowSettled] = useState(false);
   const [byAmount, setByAmount] = useState(true);
-  const settled = people.filter(item => !item.archived && item.entries.length && !item.receivable && !item.payable).length;
+  const shared = new Map(people.map(p => [p.id, friendGroups(groups, p)]));
+  const hasGroupDebt = (p: PersonBalance) => shared.get(p.id)?.some(row => row.receive || row.pay);
+  const settled = people.filter(item => !item.archived && !hasGroupDebt(item) && item.entries.length && !item.receivable && !item.payable).length;
   const archivedCount = people.filter(item => item.archived).length;
   const visible = people.filter(item => {
     if (!matchesFriend(item, query)) return false;
     if (filter === 'Archived') return item.archived;
     if (item.archived) return false;
-    if (filter === 'Owe me') return item.receivable > 0;
-    if (filter === 'I owe') return item.payable > 0;
-    if (filter === 'Settled') return item.entries.length > 0 && !item.receivable && !item.payable;
-    return showSettled || !!query || !item.entries.length || !!item.receivable || !!item.payable;
+    if (filter === 'Owe me') return item.receivable > 0 || shared.get(item.id)?.some(row => row.receive);
+    if (filter === 'I owe') return item.payable > 0 || shared.get(item.id)?.some(row => row.pay);
+    if (filter === 'Settled') return !hasGroupDebt(item) && item.entries.length > 0 && !item.receivable && !item.payable;
+    return showSettled || hasGroupDebt(item) || !!query || !item.entries.length || !!item.receivable || !!item.payable;
   }).sort((a, b) => byAmount ? b.receivable + b.payable - a.receivable - a.payable :
     (b.entries[0]?.time ?? 0) - (a.entries[0]?.time ?? 0));
   return <>
     <View style={styles.panel}>
       <View style={styles.split}>
-        <Text style={styles.small}>Outstanding · All time</Text>
+        <Text style={styles.small}>Direct balances · All time</Text>
         <Pressable accessibilityRole="button" onPress={add} style={[styles.iconButton, styles.iconLabel]}>
           <Icon name="account-plus-outline" color={colors.accent} size={20} />
           <Text style={[styles.buttonText, styles.accent]}>Add friend</Text>
@@ -78,7 +82,7 @@ export function People({ people, receive, pay, open, add, record }: {
     <MoneyActions record={record} />
     {people.length === 0 ? <View style={styles.emptyState}>
       <Text style={styles.rowTitle}>No friends yet</Text>
-      <Text style={styles.body}>Add a friend above or split a payment to start tracking shared expenses.</Text>
+      <Text style={styles.body}>Tap Add friend to start tracking a balance.</Text>
     </View> : <>
       <View style={[local.search, { backgroundColor: colors.surface }]}>
         <Icon name="magnify" size={21} color={colors.muted} />
@@ -113,7 +117,10 @@ export function People({ people, receive, pay, open, add, record }: {
               {!!amounts.length && person.entries[0] && <Text numberOfLines={1} style={styles.small}>
                 {person.entries[0].purpose || (person.entries[0].kind === 'repayment' ? 'Repayment' : person.entries[0].splitPaise ? 'Shared bill' : 'Loan')} · {day.format(person.entries[0].time)}
               </Text>}
-              {!amounts.length && <Text style={styles.small}>{person.entries.length ? 'Settled up' : 'No shared activity'}</Text>}
+              {shared.get(person.id)?.filter(row => row.receive || row.pay).map(row => <Text key={row.group.id} style={styles.small}>
+                {[row.group.name, row.receive && 'Owes you ' + money(row.receive), row.pay && 'You owe ' + money(row.pay)].filter(Boolean).join(' · ')}
+              </Text>)}
+              {!amounts.length && !hasGroupDebt(person) && <Text style={styles.small}>{person.entries.length || shared.get(person.id)?.length ? 'Settled up' : 'No shared activity'}</Text>}
             </View>
             <View style={local.values}>
               {amounts.map(row => <View key={row.flow} style={local.value}>
@@ -155,12 +162,14 @@ function timeline(person: PersonBalance) {
   });
 }
 
-export function PersonDetails({ person, people, manage, record, repay, open }: {
+export function PersonDetails({ person, people, groups, openGroup, manage, record, repay, open }: {
+  groups: ExpenseGroup[]; openGroup: (id: string) => void;
   people: PersonBalance[]; manage: (change: FriendChange) => void;
   person: PersonBalance; record: RecordMoney; repay: (flow: Direction) => void; open: (entry: Entry) => void;
 }) {
   const { styles, colors, money } = useTheme();
   const amounts = balances(person);
+  const shared = friendGroups(groups, person);
   const [mode, setMode] = useState<'accounts' | 'select' | 'move' | null>(null);
   const [ids, setIds] = useState<number[]>([]);
   const [query, setQuery] = useState('');
@@ -172,7 +181,14 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
   if (mode === 'accounts' || mode === 'move') return <FriendManager person={person} people={people}
     ids={mode === 'move' ? ids : null} manage={manage} cancel={() => setMode(null)} />;
   return <>
-    {!mode && <FriendProfile person={person} manage={manage} />}
+    {!mode && <FriendProfile person={person} manage={manage} hasGroups={shared.length > 0} />}
+    {!mode && shared.map(({ group, receive, pay }) => <Pressable accessibilityRole="button" key={group.id}
+      style={styles.optionRow} onPress={() => openGroup(group.id)}>
+      <View style={styles.grow}><Text style={styles.rowTitle}>{group.name}</Text>
+        <Text style={styles.small}>{[receive && 'Owes you ' + money(receive), pay && 'You owe ' + money(pay)].filter(Boolean).join(' · ') || 'Settled with you'}</Text>
+      </View><Icon name="chevron-right" size={20} color={colors.accent} />
+    </Pressable>)}
+    {!!shared.length && <Text style={styles.heading}>Direct balance</Text>}
     {!amounts.length && <Text style={styles.body}>{person.entries.length ? 'Settled up' : 'No outstanding balance'}</Text>}
     {amounts.map(row => <View key={row.flow} style={styles.panel}>
       <Text style={styles.body}>{row.value < 0 ? row.label : row.flow === 'credit' ? person.name + ' owes you' : 'You owe ' + person.name}</Text>

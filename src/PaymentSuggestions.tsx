@@ -25,7 +25,7 @@ function matchPayment(entry: Entry, people: PersonBalance[]) {
 
 export function PaymentSuggestions({ entry, people, review, remember, busy }: {
   entry: Entry; people: PersonBalance[]; busy: boolean;
-  review: (action: PaymentAction, name: string) => void;
+  review: (action: PaymentAction, friend: PersonBalance) => void;
   remember: (change: FriendChange) => void;
 }) {
   const { styles, colors, money } = useTheme();
@@ -81,7 +81,7 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
     <Text style={styles.small}>{actions.length ? 'Suggested · ' + labels[actions[0]] + '. Review before saving.' :
       'No outstanding balance covers this repayment.'}</Text>
     <View style={styles.wrap}>
-      {actions.map((action, index) => option(labels[action], () => review(action, friend.name), index === 0))}
+      {actions.map((action, index) => option(labels[action], () => review(action, friend), index === 0))}
       {!!identifier && saved !== friend && option('Remember match', () => Alert.alert('Remember this payment match?',
         'Suggest ' + friend.name + ' for ' + identifier + ' in future.' + (saved ? ' This replaces ' + saved.name + '.' : '') +
         ' Balances will stay unchanged.', [

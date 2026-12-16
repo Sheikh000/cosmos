@@ -20,7 +20,8 @@ export function TransactionRow({ item, category, types, when, first, last, onOpe
   const completed = status === 'Completed';
   const credit = item.direction === 'credit';
   const label = paymentType(item, types);
-  const meta = [category?.name, !category || item.classification !== 'expense' || item.kind !== 'payment' ||
+  const covered = item.groupId && item.kind !== 'repayment' && item.personId;
+  const meta = [item.groupId && item.purpose, covered && 'Paid by ' + item.groupPaidBy, category?.name, !category || item.classification !== 'expense' || item.kind !== 'payment' ||
     item.customTypeId ? label : '', when].filter(Boolean).join(' · ');
   const icon = item.splitPaise ? 'account-multiple-outline' : item.kind === 'repayment' ? 'cash-check' :
     category ? categoryIcon(category.icon) : icons[item.classification];
@@ -40,9 +41,9 @@ export function TransactionRow({ item, category, types, when, first, last, onOpe
     <View style={local.value}>
       <Text style={[styles.amount, credit && completed && styles.accent, !completed && { color: colors.muted }]}
         numberOfLines={1} adjustsFontSizeToFit>
-        {item.kind === 'obligation' || !completed ? '' : credit ? '+' : '−'}{money(item.amountPaise)}
+        {covered || item.kind === 'obligation' || !completed ? '' : credit ? '+' : '−'}{money(item.amountPaise)}
       </Text>
-      {item.splitPaise > 0 && <Text style={styles.small}>Split bill</Text>}
+      {covered ? <Text style={styles.small}>Your share</Text> : item.splitPaise > 0 && <Text style={styles.small}>Split bill</Text>}
     </View>
   </Pressable>;
 }

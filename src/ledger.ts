@@ -17,6 +17,9 @@ export interface Payment {
 }
 
 export interface Entry extends Payment {
+  groupId?: string;
+  groupEventId?: string;
+  groupPaidBy?: string;
   upi?: boolean;
   paymentKey?: string | null;
   shares: { friendId: string; name: string; paise: number }[];
@@ -110,7 +113,25 @@ export interface PayeeRule {
   categoryId: number;
 }
 
+export interface GroupDebt { from: string; to: string; paise: number }
+export interface GroupEvent {
+  id: string; title: string; payer: string; recipient: string | null; paise: number; time: number;
+  originalName?: string; bank?: string; reference?: string;
+  shares: Record<string, number>; linked: boolean; reversed: boolean;
+}
+export interface ExpenseGroup {
+  id: string; name: string; members: { id: string; name: string }[];
+  total: number; mine: number; debts: GroupDebt[]; events: GroupEvent[];
+}
+export interface GroupDraft {
+  action: 'create' | 'members' | 'expense' | 'settle' | 'remove';
+  groupId?: string; title?: string; members?: string[]; newNames?: string[]; payer?: string;
+  recipient?: string; amount?: string; date?: string; shares?: { friendId: string; amount: string }[];
+  entryId?: number; eventId?: string;
+}
+
 export interface Snapshot {
+  groups: ExpenseGroup[];
   rules: PayeeRule[];
   entries: Entry[];
   categories: Category[];
@@ -134,6 +155,8 @@ export interface Scan {
 }
 
 export interface CsvPreview {
+  groups: number;
+  events: number;
   token: string;
   added: number;
   duplicates: number;
@@ -144,7 +167,24 @@ export interface CsvPreview {
   inferred: number;
 }
 
+export interface BackupPreview {
+  groups: number;
+  groupEvents: number;
+  date: string;
+  token: string;
+  current: number;
+  entries: number;
+  friends: number;
+  budgets: number;
+  hidden: boolean;
+}
+
 interface LedgerModule {
+  saveGroup(draft: GroupDraft): Promise<string>;
+  exportBackup(password: string): Promise<boolean>;
+  previewBackup(password: string): Promise<BackupPreview | null>;
+  discardBackup(): Promise<void>;
+  restoreBackup(token: string): Promise<void>;
   addListener(name: 'onLedgerChange', listener: () => void): { remove(): void };
   snapshot(month: string): Promise<Snapshot>;
   allEntries(): Promise<Entry[]>;
@@ -170,7 +210,7 @@ interface LedgerModule {
   undo(token: string): Promise<void>;
   exportCsv(): Promise<number | null>;
   previewCsv(): Promise<CsvPreview | null>;
-  importCsv(token: string): Promise<{ added: number; duplicates: number; profiles: number; matches: number }>;
+  importCsv(token: string): Promise<{ groups: number; events: number; added: number; duplicates: number; profiles: number; matches: number }>;
   saveManual(draft: ManualEntry): Promise<number>;
   saveType(name: string, classification: Classification): Promise<number>;
   saveCategory(id: number, name: string, color: string, icon: string): Promise<void>;
@@ -221,6 +261,6 @@ export function formatMoney(paise: number): string {
 }
 
 export function countsAsSpending(entry: Entry): boolean {
-  return entry.direction === 'debit' && entry.classification === 'expense' && entry.kind === 'payment' &&
+  return entry.amountPaise > entry.splitPaise && entry.direction === 'debit' && entry.classification === 'expense' && entry.kind === 'payment' &&
     entry.status === 'posted' && !entry.reversed && !entry.review;
 }

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { matchesFriend } from './FriendPicker';
 import { Avatar } from './FriendProfile';
 import { Icon, type IconName } from './icons';
-import type { Classification, PersonBalance } from './ledger';
+import type { Classification, ExpenseGroup, PersonBalance } from './ledger';
 import { useTheme } from './theme';
 
 export type AddAction = Classification | 'split' | 'paste';
@@ -17,13 +17,15 @@ const options: [AddAction | 'settle', string, IconName][] = [
   ['transfer', 'Transfer', 'swap-horizontal'], ['paste', 'Paste SMS', 'clipboard-text-outline'],
 ];
 
-export function AddMenu({ close, choose, people, repay }: {
+export function AddMenu({ close, choose, people, repay, groups, openGroup }: {
+  groups: ExpenseGroup[]; openGroup: (id: string) => void;
   close: () => void; choose: (action: AddAction) => void; people: PersonBalance[]; repay: (person: PersonBalance) => void;
 }) {
   const { styles, colors, money, reduceMotion, screenReader } = useTheme();
   const [settle, setSettle] = useState(false);
   const [query, setQuery] = useState('');
   const insets = useSafeAreaInsets();
+  const owing = groups.filter(g => g.debts.length && g.name.toLowerCase().includes(query.trim().toLowerCase()));
   const balances = people.filter(person => (person.payable || person.receivable) && matchesFriend(person, query));
   const back = () => settle ? setSettle(false) : close();
   return <Modal transparent visible animationType="none" onRequestClose={back}>
@@ -40,10 +42,14 @@ export function AddMenu({ close, choose, people, repay }: {
             </Pressable>
           </View>
           {settle ? <>
-            <BottomSheetTextInput style={styles.input} accessibilityLabel="Search friends" placeholder="Search friends"
+            <BottomSheetTextInput style={styles.input} accessibilityLabel="Search friends or groups" placeholder="Search friends or groups"
               placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} />
-            {!balances.length && <Text style={styles.body}>{query ? 'No matching balances' : 'All settled up'}</Text>}
-            {balances.map(person => <Pressable key={person.id} accessibilityRole="button" style={styles.optionRow} onPress={() => repay(person)}>
+            {owing.map(g => <Pressable key={g.id} accessibilityRole="button" style={styles.optionRow} onPress={() => openGroup(g.id)}>
+              <Icon name="account-group-outline" color={colors.accent} size={22} />
+              <Text style={[styles.rowTitle, styles.grow]}>{g.name}</Text><Text style={styles.accent}>Group balances</Text>
+            </Pressable>)}
+            {!owing.length && !balances.length && <Text style={styles.body}>{query ? 'No matches. Try another name.' : 'All settled up'}</Text>}
+            {balances.map(person => <Pressable key={person.id} accessibilityRole="button" style={({ pressed }) => [styles.optionRow, pressed && styles.pressed]} onPress={() => repay(person)}>
               <Avatar person={person} />
               <Text style={[styles.rowTitle, styles.grow]}>{person.name}</Text>
               <View><Text style={styles.small}>{person.receivable ? 'Owes you' : 'You owe'}</Text>
@@ -52,9 +58,9 @@ export function AddMenu({ close, choose, people, repay }: {
           </> : <View style={local.grid}>
             {options.map(([action, label, icon]) => <Pressable key={action} accessibilityRole="button"
               onPress={() => action === 'settle' ? setSettle(true) : choose(action)}
-              style={({ pressed }) => [local.tile, { backgroundColor: colors.bg }, pressed && styles.navActive]}>
-              <Icon name={icon} size={24} color={colors.accent} />
-              <Text style={styles.buttonText}>{label}</Text>
+              style={({ pressed }) => [local.tile, { backgroundColor: action === 'expense' ? colors.accent : colors.bg }, pressed && styles.pressed]}>
+              <Icon name={icon} size={24} color={action === 'expense' ? colors.accentText : colors.accent} />
+              <Text style={[styles.buttonText, action === 'expense' && styles.primaryText]}>{label}</Text>
             </Pressable>)}
           </View>}
         </BottomSheetScrollView>

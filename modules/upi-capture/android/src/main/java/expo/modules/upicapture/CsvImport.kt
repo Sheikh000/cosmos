@@ -17,7 +17,8 @@ internal data class CsvRow(
 )
 
 internal data class CsvInput(val rows: List<CsvRow>, val invalid: Int,
-  val friends: List<Friend> = emptyList(), val matches: List<PaymentMatch> = emptyList()) {
+  val friends: List<Friend> = emptyList(), val matches: List<PaymentMatch> = emptyList(),
+  val groups: List<ExpenseGroup> = emptyList(), val events: List<GroupEvent> = emptyList()) {
   val inferred: Int get() = rows.count { it.inferredType }
 }
 
@@ -41,11 +42,32 @@ internal object CsvImport {
     val accepted = mutableListOf<CsvRow>()
     val friends = mutableMapOf<String, Friend>()
     val matches = mutableMapOf<String, PaymentMatch>()
+    val groups = mutableMapOf<String, ExpenseGroup>()
+    val events = mutableMapOf<String, GroupEvent>()
     var invalid = 0
     records.drop(1).forEach { cells ->
       val fields = columns.zip(cells).toMap()
       fun field(key: String) = CsvLedger.decode(fields[key].orEmpty(), true).trim()
       val kind = field("kind")
+      if (kind in setOf("group", "group expense", "group settlement")) {
+        val id = field("group id")
+        require(cells.size == columns.size && idPattern.matches(id)) { "Invalid group row in CSV." }
+        if (kind == "group") {
+          val group = ExpenseGroup(id, field("name"), field("member ids"))
+          require(groups.getOrPut(id) { group } == group) { "Conflicting group records." }
+        } else {
+          val date = LocalDate.parse(field("date")).atTime(12, 0).atZone(reportZone).toInstant().toEpochMilli()
+          val amount = field("group amount inr")
+          require(amountPattern.matches(amount))
+          val event = GroupEvent(eventId = field("entry id"), groupId = id, title = field("name"),
+            time = date, paise = requireNotNull(UpiParser.parsePaise(amount)), payer = field("payer id"),
+            recipient = field("recipient id").ifBlank { null }, portions = field("portions paise"),
+            paymentId = field("linked payment id").ifBlank { null })
+          require((event.recipient != null) == (kind == "group settlement"))
+          require(events.getOrPut(event.eventId) { event } == event) { "Conflicting group activity." }
+        }
+        return@forEach
+      }
       if (kind == "friend" || kind == "match") {
         val id = field("friend id")
         require(cells.size == columns.size && idPattern.matches(id)) { "Invalid friend record in CSV." }
@@ -68,7 +90,7 @@ internal object CsvImport {
       val parsed = if (cells.size == columns.size) parse(fields) else null
       if (parsed == null) invalid++ else accepted += parsed
     }
-    return CsvInput(accepted, invalid, friends.values.toList(), matches.values.toList())
+    return CsvInput(accepted, invalid, friends.values.toList(), matches.values.toList(), groups.values.toList(), events.values.toList())
   }
 
   private fun parse(columns: Map<String, String>): CsvRow? {

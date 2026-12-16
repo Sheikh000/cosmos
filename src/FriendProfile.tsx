@@ -27,7 +27,7 @@ export function reminderLabel(person: PersonBalance) {
   return (today > person.reminder ? 'Overdue · ' : 'Due ') + date;
 }
 
-export function FriendProfile({ person, manage }: { person: PersonBalance; manage: (change: FriendChange) => void }) {
+export function FriendProfile({ person, manage, hasGroups }: { hasGroups: boolean; person: PersonBalance; manage: (change: FriendChange) => void }) {
   const { styles, colors, hidden } = useTheme();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(person.fullName);
@@ -37,7 +37,7 @@ export function FriendProfile({ person, manage }: { person: PersonBalance; manag
   const due = reminderLabel(person);
   const message = 'Hi ' + (person.nickname || person.fullName) + '! ' +
     (amount ? (person.receivable ? 'You owe me ' : 'I owe you ') + formatMoney(amount) + '.' : 'We’re settled up.') +
-    (due ? ' Repayment date ' + person.reminder + '.' : '');
+    (due ? ' Repayment date ' + person.reminder + '.' : '') + (hasGroups ? ' This excludes group balances.' : '');
   function share() {
     Alert.alert('Share balance', message, [
       { text: 'Cancel', style: 'cancel' },

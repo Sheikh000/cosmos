@@ -114,6 +114,15 @@ internal data class PaymentMatch(@PrimaryKey val identifier: String, val friendI
 
 @Dao
 internal interface LedgerDao {
+  @Query("SELECT * FROM expense_groups ORDER BY title COLLATE NOCASE") fun expenseGroups(): List<ExpenseGroup>
+  @Query("SELECT * FROM group_events ORDER BY localId DESC") fun groupEvents(): List<GroupEvent>
+  @Query("SELECT * FROM transactions WHERE portableId IN (SELECT paymentId FROM group_events WHERE removed = 0)")
+  fun groupPayments(): List<Entry>
+  @Insert fun insertGroup(group: ExpenseGroup)
+  @Update fun updateGroup(group: ExpenseGroup)
+  @Insert fun insertGroupEvent(event: GroupEvent)
+  @Update fun updateGroupEvent(event: GroupEvent)
+
   @Query("""
     SELECT * FROM transactions WHERE deleted = 0
       AND ((editedTime IS NULL AND time >= :start AND time < :end) OR (editedTime >= :start AND editedTime < :end))
@@ -194,8 +203,8 @@ internal interface LedgerDao {
 }
 
 @Database(
-  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class],
-  version = 9,
+  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class, ExpenseGroup::class, GroupEvent::class],
+  version = 10,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
@@ -318,12 +327,30 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo10 = object : Migration(9, 10) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE expense_groups (groupId TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, memberIds TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE group_events (
+          localId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, eventId TEXT NOT NULL, groupId TEXT NOT NULL,
+          title TEXT NOT NULL, time INTEGER NOT NULL, paise INTEGER NOT NULL, payer TEXT NOT NULL,
+          recipient TEXT, portions TEXT NOT NULL, paymentId TEXT, removed INTEGER NOT NULL
+        )""")
+        db.execSQL("CREATE UNIQUE INDEX index_group_events_eventId ON group_events(eventId)")
+        db.execSQL("CREATE UNIQUE INDEX index_group_events_paymentId ON group_events(paymentId)")
+        db.execSQL("CREATE INDEX index_group_events_groupId ON group_events(groupId)")
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
       instance ?: Room.databaseBuilder(
         context.applicationContext, LedgerDatabase::class.java, "cosmos.db",
-      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9).build().also { instance = it }
+      ).addCallback(object : RoomDatabase.Callback() {
+        override fun onOpen(db: SupportSQLiteDatabase) {
+          finishBackupRestore(context.applicationContext, db)
+        }
+      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10).build().also { instance = it }
     }
   }
 }

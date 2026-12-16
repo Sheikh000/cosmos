@@ -24,7 +24,7 @@ export function useAccessibilityPreferences() {
 
 export function describePayment(entry: Entry, context: string, money: typeof formatMoney) {
   const status = paymentStatus(entry);
-  const amount = entry.kind === 'obligation' ? 'Amount owed' : status !== 'Completed' ? status :
+  const amount = entry.groupId && entry.personId && entry.kind !== 'repayment' ? 'Your share' : entry.kind === 'obligation' ? 'Amount owed' : status !== 'Completed' ? status :
     entry.direction === 'credit' ? 'Received' : 'Paid';
   return [entry.personName || entry.merchant || entry.purpose || 'UPI payment',
     amount + ' ' + money(entry.amountPaise), context,

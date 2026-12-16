@@ -1,0 +1,39 @@
+# Cosmos — remaining work
+
+Keep everyday tasks quick. Add a control when it saves a step, prevents a mistake or makes the next action clearer.
+
+## Implemented — awaiting Android verification
+
+- [x] **Offline backup and restore.** Create a password-encrypted file in Settings → Your data. Preview the replacement before restoring. Keep CSV for merging records.
+- [x] **Record a payment.** Highlight Expense in the centre + menu, keep optional fields collapsed and keep Save in the fixed footer.
+- [x] **Find the right friend.** Reuse distinct same-name labels in Settle up. Select a friend in Activity to match their ID and linked accounts, or leave the search as free text.
+- [x] **Split and settle.** Show the full bill, your share and what friends owe. Show who owes the remaining balance or confirm when the repayment will settle it.
+- [x] **Simplify everyday screens.** Use consistent personal spending labels, shorter Settings descriptions and clearer next steps on empty screens.
+
+## Offline Groups — implemented, awaiting Android verification
+
+- [x] Create groups in Friends, select existing profiles or add new people, and add members later.
+- [x] Record a bill with one payer and selected participants. Split equally or enter custom rupee amounts.
+- [x] Show history, payer, participants, individual balances, total spending and personal share. Keep direct loans separate.
+- [x] Record full or partial settlements between the original parties. Support undo for the most recent addition.
+- [x] Link existing payments, include groups in encrypted backups and CSV, and accept pre-Groups version 9 backups.
+
+## Verify with approval
+
+- [ ] In both variants, restore a synthetic backup after changing records. Check budgets, preferences, formats, rules, reminders, same-name friends, merges, splits, repayments and duplicate protection. Verify cancellation, incorrect passwords, damaged files, a changed ledger and cross-variant files leave current data intact.
+- [ ] Check upgrades, undo and CSV round trips in both variants.
+- [ ] On small and large Android screens, check the keyboard, Back, touch targets, gestures, large text, TalkBack, amount privacy, both themes, high contrast and reduced motion.
+- [ ] Verify the Room 9 → 10 upgrade and restore a version 9 backup on each variant. Check CSV round trips, duplicate imports, group links, undo and bank reversals.
+- [ ] Check a ₹900 bill split three ways, ₹100 divided into three shares with a spare paisa, a custom split, a payer outside the participants, a friend paying for you, and a bill entirely between other members.
+- [ ] Check partial and full settlements, overpayment rejection and a chain of debts. Confirm group and direct balances stay separate and personal spending is counted once.
+
+## Deprioritised
+
+Revisit these only when a recurring problem justifies the added complexity.
+
+- Advanced analytics, spending calendars, subscription detection and recurring expense automation.
+- Category budgets, daily spending targets and extra financial reports.
+- Custom friend photos, extra icons and personalisation options.
+- Long-press menus, haptics, decorative animations and illustrated empty states.
+- Multiple payers per bill, percentage or weighted splits, opt-in debt simplification with participants’ agreement, and online group sync.
+- Extra management screens for templates, saved searches, bulk edits, deleted items and bill-specific repayments.

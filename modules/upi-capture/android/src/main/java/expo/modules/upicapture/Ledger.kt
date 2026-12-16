@@ -11,21 +11,24 @@ internal class Ledger(context: Context) {
   private val db = LedgerDatabase.get(context)
   private val dao = db.ledger()
 
-  private fun mapped(entries: List<Entry>): List<Map<String, Any?>> {
+  private fun mapped(entries: List<Entry>, start: Long, end: Long, book: GroupBook): List<Map<String, Any?>> {
     val directory = FriendDirectory(dao.friends())
     val upi = dao.upiIds().toSet()
-    return entries.map { entry ->
+    val rows = entries.filterNot { book.linked(it) && !it.reversed }.map { entry ->
       directory.display(entry).asMap() + mapOf("upi" to (entry.id in upi), "paymentKey" to entry.paymentKey())
     }
+    return (rows + book.activity(start, end, directory)).sortedByDescending { it["time"] as Long }
   }
 
   private fun Entry.paymentKey(): String? =
     merchantKey?.takeUnless { it.startsWith("payee:") || it.isBlank() }
       ?: merchant?.takeIf { it.isNotBlank() }?.let { "name:" + personKey(it) }
 
-  fun monthEntries(start: Long, end: Long) = mapped(dao.entries(start, end))
+  fun monthEntries(start: Long, end: Long) = transaction { mapped(dao.entries(start, end), start, end, GroupBook(dao)) }
 
-  fun allEntries() = mapped(dao.exportEntries())
+  fun allEntries() = transaction { mapped(dao.exportEntries(), Long.MIN_VALUE, Long.MAX_VALUE, GroupBook(dao)) }
+
+  fun saveGroup(draft: GroupDraft) = transaction { GroupBook(dao).save(draft) }
 
   private fun profiles(): List<Map<String, Any>> {
     val entries = dao.balanceEntries()
@@ -129,8 +132,10 @@ internal class Ledger(context: Context) {
 
   fun snapshot(start: Long, end: Long): Map<String, Any> = transaction {
     seedCategories()
+    val book = GroupBook(dao)
     mapOf(
-      "entries" to monthEntries(start, end),
+      "groups" to book.summary(),
+      "entries" to mapped(dao.entries(start, end), start, end, book),
       "categories" to dao.categories().map { mapOf("id" to it.id, "name" to it.name, "color" to it.color, "icon" to it.icon) },
       "types" to dao.types().map { mapOf("id" to it.id, "name" to it.name, "classification" to it.classification) },
       "rules" to dao.rules().map {
@@ -255,6 +260,7 @@ internal class Ledger(context: Context) {
 
   fun undo(change: LedgerUndo) = transaction {
     val current = requireNotNull(dao.entry(change.entryId))
+    require(!GroupBook(dao).linked(current)) { "Undo the group addition first." }
     require(current.revision == change.revision) { "This entry has changed since that action." }
     val previous = change.previous
     val restored = if (previous == null) current.copy(deleted = true) else current.copy(
@@ -332,7 +338,9 @@ internal class Ledger(context: Context) {
   }
 
   private fun activeEntry(id: Long): Entry =
-    requireNotNull(dao.entry(id)?.takeUnless { it.deleted }) { "This transaction is no longer available." }
+    requireNotNull(dao.entry(id)?.takeUnless { it.deleted }) { "This transaction is no longer available." }.also {
+      require(!GroupBook(dao).linked(it)) { "This payment belongs to a group." }
+    }
 
   private fun applyCorrections(entry: Entry, amount: String, date: String, merchant: String? = null): Entry {
     val paise = requireAmount(amount)
@@ -385,7 +393,11 @@ internal class Ledger(context: Context) {
       val friends = dao.friends()
       val matches = dao.paymentMatches()
       val upi = dao.upiIds().toSet()
-      Pair(entries.size, { CsvLedger.write(writer, entries, categories, types, friends, matches, upi) })
+      val groups = dao.expenseGroups()
+      val events = dao.groupEvents()
+      Pair(entries.size + events.count { !it.removed }, {
+        CsvLedger.write(writer, entries, categories, types, friends, matches, upi, groups, events)
+      })
     }
     export.second()
     return export.first

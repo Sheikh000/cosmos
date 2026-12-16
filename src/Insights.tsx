@@ -13,6 +13,7 @@ interface Props {
   entries: Entry[];
   categories: Category[];
   people: PersonBalance[];
+  groupTotals: { receive: number; pay: number };
   styles: InsightStyles;
   colors: InsightColors;
   renderPayments: (entries: Entry[]) => ReactNode;
@@ -58,7 +59,7 @@ function PaceChart({ current, previous, day, selectDay, colors }: {
   </Pressable>;
 }
 
-export default function Insights({ month, entries, categories, people, styles, colors, renderPayments, openPerson }: Props) {
+export default function Insights({ month, entries, categories, people, groupTotals, styles, colors, renderPayments, openPerson }: Props) {
   const { money } = useTheme();
   const { days, previous, previousDays } = period(month, dateKey(Date.now()));
   const [history, setHistory] = useState<Entry[]>();
@@ -126,10 +127,12 @@ export default function Insights({ month, entries, categories, people, styles, c
     <View style={styles.panel}>
       <Text style={styles.body}>Your spending · {range}</Text>
       <Text style={styles.spendingAmount} numberOfLines={1} adjustsFontSizeToFit>{money(current.total)}</Text>
-      <Text style={[styles.body, compare && current.total < prior.total && styles.accent]}>
+      {!current.count && !compare && history && !failed ? <Text style={styles.body}>
+        {tag ? 'No expenses with this tag. Choose All tags to see everything.' : 'No expenses this month. Tap + to record one.'}
+      </Text> : <Text style={[styles.body, compare && current.total < prior.total && styles.accent]}>
         {compare ? difference(money, current.total, prior.total, baseline) : failed ? 'Comparison unavailable.' :
           history ? 'No recorded expenses for ' + baseline + '.' : 'Loading comparison…'}
-      </Text>
+      </Text>}
       {failed && control('Retry comparison', () => setRetry(n => n + 1))}
       {(current.count > 0 || compare) && <>
         <View style={local.legend}>
@@ -176,10 +179,11 @@ export default function Insights({ month, entries, categories, people, styles, c
       baseline={baseline} renderPayments={renderPayments} />
 
     <Disclosure key={'shared-' + tag} title="Shared spending"
-      subtitle={current.paid ? 'Your share ' + money(current.paid - current.covered) + ' · ' + range :
+      subtitle={current.paid || current.paidByOthers ? 'Your share ' + money(current.paid - current.covered + current.paidByOthers) + ' · ' + range :
         current.received || current.repaid ? 'Repayments · ' + range : 'No shared bills · ' + range}>
       {metric('You paid on shared bills', money(current.paid))}
       {metric('Your share of those bills', money(current.paid - current.covered))}
+      {!!current.paidByOthers && metric('Your share paid by group members', money(current.paidByOthers))}
       {metric('You covered for friends', money(current.covered))}
       {metric('Repayments received', money(current.received))}
       {metric('Repayments you made', money(current.repaid))}
@@ -194,8 +198,9 @@ export default function Insights({ month, entries, categories, people, styles, c
       })}
       <View style={styles.recentDivider} />
       <Text style={styles.rowTitle}>Outstanding today · All months and tags</Text>
-      {metric('To receive', money(people.reduce((sum, p) => sum + Math.max(0, p.receivable), 0)))}
-      {metric('To pay', money(people.reduce((sum, p) => sum + Math.max(0, p.payable), 0)))}
+      {metric('To receive', money(groupTotals.receive + people.reduce((sum, p) => sum + Math.max(0, p.receivable), 0)))}
+      {metric('To pay', money(groupTotals.pay + people.reduce((sum, p) => sum + Math.max(0, p.payable), 0)))}
+      {!!(groupTotals.receive || groupTotals.pay) && <Text style={styles.small}>Includes group balances. View them in Friends → Groups.</Text>}
       {!!activeBalances.length && control(balancesOpen ? 'Hide balances by person' : 'Balances by person', () => setBalancesOpen(!balancesOpen), balancesOpen)}
       {balancesOpen && activeBalances.map(p => <Pressable key={p.name} accessibilityRole="button" onPress={() => openPerson(p.id)} style={styles.optionRow}>
         <View style={styles.grow}><Text style={styles.rowTitle}>{p.name}</Text>

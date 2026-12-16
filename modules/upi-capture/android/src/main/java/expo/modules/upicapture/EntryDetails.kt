@@ -48,3 +48,18 @@ class FriendChange : Record {
   @Field var name: String = ""
   @Field var ids: List<Long> = emptyList()
 }
+
+class GroupDraft : Record {
+  @Field var action: String = ""
+  @Field var groupId: String = ""
+  @Field var title: String = ""
+  @Field var newNames: List<String> = emptyList()
+  @Field var members: List<String> = emptyList()
+  @Field var payer: String = ""
+  @Field var recipient: String = ""
+  @Field var amount: String = ""
+  @Field var date: String = ""
+  @Field var shares: List<ShareDraft> = emptyList()
+  @Field var entryId: Long? = null
+  @Field var eventId: String = ""
+}

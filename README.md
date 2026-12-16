@@ -66,6 +66,30 @@ Home shows expenses for the selected month and all outstanding amounts to collec
 
 Use **Settings → Your data** to export all months or to import a Cosmos CSV through Android's local file picker. Import previews new entries, duplicates, and unreadable rows before applying changes. It adds entries without replacing the existing ledger and includes loans, repayments, categories, and notes. For an edited CSV, keep the original column headings and ISO dates (YYYY-MM-DD). Older Cosmos CSVs with Date, Amount INR and Direction remain importable, including one-friend splits. Keep the friend and match rows, Friend ID, Share IDs and Parent ID columns together when editing an export. Share IDs follow the order of shares. Existing local profiles and saved matches take precedence. New IDs stay separate even when names match. Older rows with ambiguous or missing friend references are skipped and counted in the preview. Learned formats and category rules stay on the device. To retain all app data, install updates over the same variant signed with the same key. Uninstalling or clearing app storage erases the local ledger.
 
+## Offline Groups
+
+Open **Friends → Groups → New group**. You’re included automatically. Select existing friends or type a new name and tap **Add**. Open the member balances in a group to add more people. All records stay on your device. Members receive no messages or updates.
+
+In an open group, tap the **centre +** for a group expense. Choose one payer, enter the bill and select who participated. The payer can be left out of the split. Equal splits allocate spare paise in member order, starting with you if you participated. For custom amounts, enter a positive amount for every selected person, including yourself if selected. The shares must add up to the bill.
+
+If the payment is already in Cosmos, choose **Use an existing payment** to link an eligible unsplit payment from the month selected on Home. This also works for settlements involving you. A manually recorded group bill and a separate SMS payment are independent until linked. If you added the bill manually by mistake, expand the latest addition, undo it and record it again using the existing payment. Undo keeps the original bank record. A reversed linked payment is excluded from group totals.
+
+Only your share counts toward spending, even when someone else paid. For a ₹900 dinner split equally among three, each share is ₹300. If you paid, the other two each owe you ₹300. Home and Insights include group balances, while friend profiles separate direct and group activity. Bills entirely between other members stay in the group history.
+
+Tap a debt to record a full or partial settlement. This records a payment already made. Opposing debts between the same two people offset within that group. Cosmos does not redirect payments through other members. Expand a history item to see individual shares. Only the most recently added group record can be undone.
+
+Both encrypted backups and CSV include groups. CSV keeps original transactions and group activity on separate rows. **Group amount INR** is the full bill or settlement. A linked payment also appears as the original transaction. Avoid adding those two columns together. Keep the group, friend and payment IDs, portions in paise, and row order intact when importing. Existing group IDs retain their local name and can gain new members. Known event IDs are skipped. Older CSV files still import.
+
+## Offline backup and restore
+
+In **Settings → Your data → Backup and restore**, choose **Create backup**. Confirm a password of at least 10 characters and save the encrypted `.cosmos` file with Android’s local file picker. Keep a copy outside the app and keep the password separately. Cosmos cannot reset it.
+
+The backup includes groups, group members, expenses, settlements, the complete ledger, original and edited values, deleted records used for duplicate protection, friends and linked accounts, reminders, matches, categories, custom types, rules, learned payment formats, budgets, theme and amount visibility. Android permissions, calendar events and temporary undo actions stay outside the backup. The current format supports up to 16 MiB of unencrypted ledger data and requires the same Cosmos variant. This release accepts database versions 9 and 10. Restoring a version 9 backup replaces current groups with an empty group list.
+
+Choose **Restore backup**, enter the password and select the file. Check the date and transaction counts before confirming. Restoring replaces all current records and preferences, including changes since that backup. Save a fresh backup first if you might need those changes. If a payment arrives during preview, preview the file again. Use CSV import to add entries while keeping the current ledger.
+
+In **Activity → More filters → Person**, type a name and select a profile to include its linked accounts and split shares. Leave the name as text to search payees and senders too.
+
 ## Usability checks on Android
 
 - In **Settings → Theme**, try Light and Dark, restart Cosmos, and check the selection persists. Choose System and switch the phone theme.
