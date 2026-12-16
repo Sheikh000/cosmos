@@ -4,7 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { defaults, typeLabels, validRange, type Filters } from './activityFilters';
 import { dateKey, monthLabel, type Category, type PersonBalance } from './ledger';
-import { matchesFriend, ownsId } from './FriendPicker';
+import { FriendChoices, ownsId } from './FriendPicker';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 
@@ -15,7 +15,6 @@ export function ActivityOptions({ filters, people, categories, month, close, app
   const [draft, setDraft] = useState(filters);
   const error = validRange(draft);
   const selected = draft.friendId && people.find(p => ownsId(p, draft.friendId ?? null));
-  const matches = draft.person.trim() ? people.filter(p => matchesFriend(p, draft.person)) : [];
   function change(values: Partial<Filters>) {
     setDraft(old => ({ ...old, ...values }));
   }
@@ -73,13 +72,10 @@ export function ActivityOptions({ filters, people, categories, month, close, app
           <Icon name="close" size={18} color={colors.muted} />
         </Pressable> : <>
           {input('person', 'Payee, sender or split participant')}
-          {matches.length > 0 && <>
-            <Text style={styles.small}>Choose a friend for an exact match, or keep typing to search by name.</Text>
-            <View style={styles.wrap}>{matches.slice(0, 8).map(p => chip(p.name, false, () => {
-              Keyboard.dismiss();
-              change({ friendId: p.id, person: '' });
-            }, p.id))}</View>
-          </>}
+          <FriendChoices people={people} query={draft.person} select={p => {
+            Keyboard.dismiss();
+            change({ friendId: p.id, person: '' });
+          }} />
         </>}
         <Text style={styles.rowTitle}>Category</Text>
         <View style={styles.wrap}>

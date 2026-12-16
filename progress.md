@@ -18,7 +18,19 @@ Keep everyday tasks quick. Add a control when it saves a step, prevents a mistak
 - [x] Record full or partial settlements between the original parties. Support undo for the most recent addition.
 - [x] Link existing payments, include groups in encrypted backups and CSV, and accept pre-Groups version 9 backups.
 
+## Contacts and long lists — implemented, awaiting Android verification
+
+- [x] **Contacts-first creation.** Choose a saved phone number from Android Contacts, review it and create a friend or link an existing profile. Keep manual creation available.
+- [x] **Link, change or unlink.** Keep the same friend ID, transactions, balances and group memberships. Reuse existing links and require explicit confirmation for merges.
+- [x] **Optional automatic names.** With Contacts access, refresh linked names on app open and return. Keep the last name when a contact disappears or access is revoked. Store device-specific links separately from CSV and backups.
+- [x] **Searchable pickers.** Show up to three inline suggestions, prioritising recent direct activity. Use searchable virtualized lists for larger selections across loans, splits, Groups, settlements, payment matching, friend management and Activity filters.
+- [x] **Payment review.** Preserve entered amounts, suggest unique linked Indian mobile numbers or UPI identifiers, and require review before recording a financial change.
+
 ## Verify with approval
+
+- [ ] Upgrade both variants from Room 10 to 11. Check contact picker cancellation, manual creation, duplicate names and numbers, merged profiles, rename, change, deletion, unlinking, permission denial and revocation.
+- [ ] Check large lists with search, keyboard, Back and TalkBack. Verify selected IDs, group members, loan amounts and splits survive contact selection. Check payment suggestions never record a payment automatically.
+- [ ] Confirm CSV and backups omit device contact links. Restore version 9, 10 and 11 backups and confirm names and financial history survive while contacts require relinking.
 
 - [ ] In both variants, restore a synthetic backup after changing records. Check budgets, preferences, formats, rules, reminders, same-name friends, merges, splits, repayments and duplicate protection. Verify cancellation, incorrect passwords, damaged files, a changed ledger and cross-variant files leave current data intact.
 - [ ] Check upgrades, undo and CSV round trips in both variants.

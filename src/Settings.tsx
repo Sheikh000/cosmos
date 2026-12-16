@@ -150,7 +150,7 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
     </>)}
     {group('Your data', <>
       {row('shield-lock-outline', 'Backup and restore', 'Encrypted', <>
-        <Text style={styles.body}>Save everything locally or replace this ledger from a backup.</Text>
+        <Text style={styles.body}>Save your ledger and settings locally. Phone contact links stay on this device.</Text>
         {action('Create backup', () => onBackup(false))}
         <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => onBackup(true)}>
           <Text style={styles.buttonText}>Restore backup</Text>
@@ -169,6 +169,7 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
     {group('About', <>
       {row('shield-lock-outline', 'Privacy and storage', '', <>
         <Text style={styles.body}>Cosmos processes payments and stores your ledger on this phone. Clearing app data or uninstalling Cosmos erases the local ledger.</Text>
+        <Text style={styles.body}>Contact links stay on this phone. Automatic name updates check linked contacts when Cosmos opens. Manage Contacts access in Android settings.</Text>
         <Text style={styles.body}>Backups are encrypted. CSV files are readable by anyone with access.</Text>
       </>)}
       {row('information-outline', 'About Cosmos', version,

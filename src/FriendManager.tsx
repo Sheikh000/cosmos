@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { type FriendChange, type PersonBalance } from './ledger';
 import { useTheme } from './theme';
-import { matchesFriend } from './FriendPicker';
+import { FriendChoices } from './FriendPicker';
 
 export function FriendManager({ person, people, ids, manage, cancel }: {
   person: PersonBalance; people: PersonBalance[]; ids: number[] | null;
@@ -11,7 +11,7 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
   const { styles, colors, money } = useTheme();
   const [query, setQuery] = useState('');
   const owner = person.id;
-  const choices = people.filter(item => item !== person && !item.archived && matchesFriend(item, query));
+  const choices = people.filter(item => item !== person && !item.archived);
   function confirm(title: string, message: string, change: FriendChange) {
     Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: () => manage(change) }]);
   }
@@ -43,18 +43,14 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
     </Pressable>}
     {!ids && <Text style={styles.rowTitle}>Merge another friend into {person.name}</Text>}
     {!choices.length && <Text style={styles.small}>No other matching friends</Text>}
-    {choices.map(item => {
+    <FriendChoices people={choices} query={query} select={item => {
       const net = person.receivable - person.payable + item.receivable - item.payable;
-      return <Pressable accessibilityRole="button" key={item.id} style={styles.optionRow}
-        onPress={() => ids ? confirm('Move to ' + item.name + '?', 'Move ' + ids.length + ' selected transactions or shares from ' + person.name + '. Original payment amounts stay the same.',
-          { action: 'move', owner, target: item.id, ids }) :
-          confirm('Merge ' + item.name + ' into ' + person.name + '?',
+      if (ids) confirm('Move to ' + item.name + '?', 'Move ' + ids.length + ' selected transactions or shares from ' + person.name + '. Original payment amounts stay the same.',
+          { action: 'move', owner, target: item.id, ids });
+      else confirm('Merge ' + item.name + ' into ' + person.name + '?',
             item.entries.length + ' transactions will be linked. ' + (net > 0 ? 'They will owe you ' : net < 0 ? 'You will owe ' : 'Settled · ') +
             money(Math.abs(net)) + '. You can undo this in Linked accounts.',
-            { action: 'merge', owner, target: item.id })}>
-        <Text style={[styles.body, styles.grow]}>{item.name}</Text>
-        <Text style={styles.accent}>{ids ? 'Move' : 'Merge'}</Text>
-      </Pressable>;
-    })}
+            { action: 'merge', owner, target: item.id });
+    }} />
   </View>;
 }

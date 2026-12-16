@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class UpiCaptureModule : Module() {
+  private val contacts by lazy { ContactLinks(context().applicationContext) }
+  private lateinit var phonePicker: AppContextActivityResultLauncher<String, Uri?>
   private val backup by lazy { LedgerBackup(context().applicationContext) }
   private lateinit var backupWriter: AppContextActivityResultLauncher<String, Uri?>
   private lateinit var backupReader: AppContextActivityResultLauncher<String, Uri?>
@@ -47,6 +49,19 @@ class UpiCaptureModule : Module() {
       csvReader = registerForActivityResult(LocalDocument(create = false))
       backupWriter = registerForActivityResult(LocalDocument(create = true, backup = true))
       backupReader = registerForActivityResult(LocalDocument(create = false, backup = true))
+      phonePicker = registerForActivityResult(PickPhone())
+    }
+
+    AsyncFunction("pickContact").Coroutine<Map<String, String>?> {
+      contacts.discard()
+      val uri = phonePicker.launch("") ?: return@Coroutine null
+      withContext(Dispatchers.IO) { contacts.preview(uri) }
+    }
+    AsyncFunction("discardContact") { contacts.discard() }
+    AsyncFunction("linkContact") { token: String, owner: String -> contacts.link(token, owner) }
+    AsyncFunction("unlinkContact") { owner: String -> LedgerDatabase.get(context()).ledger().unlinkContact(owner) }
+    AsyncFunction("refreshContacts").Coroutine<Boolean> {
+      withContext(Dispatchers.IO) { contacts.refresh() }
     }
 
     AsyncFunction("exportBackup").Coroutine<Boolean, String> { password ->
@@ -63,6 +78,7 @@ class UpiCaptureModule : Module() {
     AsyncFunction("restoreBackup").Coroutine<Unit, String> { token ->
       withContext(Dispatchers.IO) {
         backup.restore(token) {
+          contacts.discard()
           pendingUndo = null
           csvPreview = null
           preview = null
@@ -167,6 +183,7 @@ class UpiCaptureModule : Module() {
       ).requestedPermissions.orEmpty()
       mapOf(
         "smsBuild" to (Manifest.permission.READ_SMS in permissions),
+        "contacts" to contacts.allowed(),
         "read" to granted(context, Manifest.permission.READ_SMS),
         "receive" to granted(context, Manifest.permission.RECEIVE_SMS),
       )

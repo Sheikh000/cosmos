@@ -81,7 +81,15 @@ export interface FriendChange {
   ids?: number[];
 }
 
+export interface ContactPreview {
+  token: string; name: string; number: string; existing: string;
+}
+export interface FriendIdentity { id: string; name: string }
 export interface PersonBalance {
+  contactNumber: string;
+  contactMissing: boolean;
+  contactNumbers: string[];
+  previousNames: string[];
   id: string;
   fullName: string;
   nickname: string;
@@ -141,6 +149,7 @@ export interface Snapshot {
 }
 
 export interface Coverage {
+  contacts: boolean;
   smsBuild: boolean;
   read: boolean;
   receive: boolean;
@@ -180,6 +189,11 @@ export interface BackupPreview {
 }
 
 interface LedgerModule {
+  pickContact(): Promise<ContactPreview | null>;
+  linkContact(token: string, owner: string): Promise<FriendIdentity>;
+  discardContact(): Promise<void>;
+  unlinkContact(owner: string): Promise<void>;
+  refreshContacts(): Promise<boolean>;
   saveGroup(draft: GroupDraft): Promise<string>;
   exportBackup(password: string): Promise<boolean>;
   previewBackup(password: string): Promise<BackupPreview | null>;

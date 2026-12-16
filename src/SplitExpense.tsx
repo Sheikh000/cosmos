@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { hasFullName, matchesFriend, namesOf, ownsName, selectedId } from './FriendPicker';
+import { ContactButton } from './ContactActions';
+import { FriendChoices, hasFullName, namesOf, ownsName, selectedId } from './FriendPicker';
 import { Icon } from './icons';
 import type { PersonBalance } from './ledger';
 import { keyOf } from './spending';
@@ -15,15 +16,15 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
   const [query, setQuery] = useState('');
   const name = query.trim().replace(/\s+/g, ' ');
   const selected = new Set(participants.flatMap(item => {
-    const friend = people.find(person => ownsName(person, item.name));
+    const friend = people.find(person => item.friendId ? person.id === item.friendId || person.aliases.some(a => a.id === item.friendId) : ownsName(person, item.name));
     return friend ? namesOf(friend).map(keyOf) : [keyOf(item.name)];
   }));
-  const choices = people.filter(item => !selected.has(keyOf(item.name)) && !item.archived && matchesFriend(item, name));
+  const choices = people.filter(item => !selected.has(keyOf(item.name)) && !item.archived);
   const existing = people.find(item => ownsName(item, name));
   const ambiguous = !existing && people.some(item => hasFullName(item, name));
-  function add(value: string) {
-    if (!value || selected.has(keyOf(value))) return;
-    onChange([...participants, { friendId: selectedId(people, value), name: value, amount: '' }]);
+  function add(value: string, id?: string) {
+    if (!value || selected.has(keyOf(value)) || (id && participants.some(p => p.friendId === id))) return;
+    onChange([...participants, { friendId: id ?? selectedId(people, value), name: value, amount: '' }]);
     setQuery('');
     Keyboard.dismiss();
   }
@@ -51,14 +52,8 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
         <Icon name="plus" size={20} color={colors.accent} />
         <Text style={[styles.rowTitle, styles.accent]}>Create and include {name}</Text>
       </Pressable>}
-    {choices.length > 0 && <View style={styles.recentList}>
-      {choices.map((person, index) => <Pressable key={person.name} accessibilityRole="button"
-        accessibilityLabel={'Include ' + person.name} style={[styles.entryMain, index > 0 && styles.recentDivider]}
-        onPress={() => add(person.name)}>
-        <Icon name="plus-circle-outline" size={21} color={colors.accent} />
-        <Text style={styles.rowTitle}>{person.name}</Text>
-      </Pressable>)}
-    </View>}
+    <FriendChoices people={choices} query={name} select={p => add(p.name, p.id)} />
+    <ContactButton selected={p => add(p.name, p.id)} />
   </>;
 }
 

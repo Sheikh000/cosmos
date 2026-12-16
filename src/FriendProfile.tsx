@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { formatMoney, ledger, type FriendChange, type PersonBalance } from './ledger';
+import { ContactControls } from './ContactActions';
 import { useTheme } from './theme';
 
 const palette = ['#28675A', '#785185', '#395E92', '#9C4C36', '#796024', '#355D72'];
@@ -65,8 +66,8 @@ export function FriendProfile({ person, manage, hasGroups }: { hasGroups: boolea
   }
   if (editing) return <View style={styles.panel}>
     <Text style={styles.rowTitle}>Friend’s name</Text>
-    <TextInput accessibilityLabel="Friend’s name" style={styles.input} value={name} maxLength={100} onChangeText={setName} />
-    <Text style={styles.small}>Renaming keeps this profile’s history. A nickname helps distinguish friends with the same name.</Text>
+    <TextInput editable={!person.contactNumber} accessibilityLabel="Friend’s name" style={styles.input} value={name} maxLength={100} onChangeText={setName} />
+    <Text style={styles.small}>{person.contactNumber ? 'Unlink the contact to rename this friend manually.' : 'A nickname helps distinguish friends with the same name.'}</Text>
     <Text style={styles.rowTitle}>Nickname</Text>
     <TextInput accessibilityLabel="Nickname" style={styles.input} value={nickname} maxLength={50} onChangeText={setNickname} />
     <View style={styles.wrap}>
@@ -81,9 +82,10 @@ export function FriendProfile({ person, manage, hasGroups }: { hasGroups: boolea
   return <>
     <View style={styles.split}>
       <Avatar person={person} />
-      <Text style={[styles.rowTitle, styles.grow]}>{person.nickname || person.fullName}{person.archived ? ' · Archived' : ''}</Text>
-      {action('Edit profile', () => setEditing(true))}
+      <Text style={[styles.rowTitle, styles.grow]}>{person.name}{person.nickname && person.name === person.fullName ? ' · ' + person.nickname : ''}{person.archived ? ' · Archived' : ''}</Text>
+      {action('Edit profile', () => { setName(person.fullName); setNickname(person.nickname); setEditing(true); })}
     </View>
+    <ContactControls person={person} />
     {!!due && <Text style={[styles.buttonText, { color: colors.warning }]}>{due}</Text>}
     <View style={styles.wrap}>
       {!hidden && action('Share balance', share)}

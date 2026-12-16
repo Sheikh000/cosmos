@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { matchesFriend, ownsId } from './FriendPicker';
+import { ContactButton } from './ContactActions';
+import { SearchSheet } from './SearchSheet';
+import { FriendChoices, matchesFriend, ownsId } from './FriendPicker';
 import { dateKey, type Entry, type ExpenseGroup, type GroupDebt, type GroupDraft, type PersonBalance } from './ledger';
 import { groupName, groupShares, parseGroupAmount } from './groupMath';
 import { keyOf } from './spending';
@@ -41,7 +43,13 @@ export function GroupMembers({ group, people, save, busy, onFocus, dirty }: Form
   const [newNames, setNewNames] = useState<string[]>([]);
   const name = query.trim().replace(/\s+/g, ' ');
   const available = people.filter(person => !person.archived && !group?.members.some(m => ownsId(person, m.id)));
-  const suggestions = available.filter(person => !members.includes(person.id) && matchesFriend(person, query));
+  const choices = available.filter(person => !members.includes(person.id));
+  const suggestions = choices.filter(person => matchesFriend(person, query));
+  function include(p: { id: string }) {
+    const person = people.find(item => item.id === p.id);
+    if (members.includes(p.id) || group?.members.some(m => m.id === p.id || (person && ownsId(person, m.id)))) return;
+    dirty(); setMembers([...members, p.id]); setQuery('');
+  }
   const exists = people.some(p => keyOf(p.fullName) === keyOf(name)) || newNames.some(n => keyOf(n) === keyOf(name));
   return <>
     {group ? <Text style={styles.heading}>{group.name}</Text> : <>
@@ -56,9 +64,9 @@ export function GroupMembers({ group, people, save, busy, onFocus, dirty }: Form
     </View>}
     <TextInput accessibilityLabel="Find or add friends" placeholder="Find or add friends" style={styles.input} maxLength={100}
       placeholderTextColor={colors.muted} onFocus={onFocus} value={query} onChangeText={setQuery} />
+    <FriendChoices people={choices} query={query} select={include} />
+    <ContactButton selected={include} />
     <View style={styles.wrap}>
-      {suggestions.slice(0, 12).map(p => <Choice key={p.id} label={p.name} active={false}
-        press={() => { dirty(); setMembers([...members, p.id]); setQuery(''); }} />)}
       {!!name && !exists && <Choice label={'Add “' + name + '” as a friend'} active={false}
         press={() => { dirty(); setNewNames([...newNames, name]); setQuery(''); }} />}
     </View>
@@ -74,6 +82,7 @@ export function GroupPayment({ group, debt, entries, save, busy, onFocus, dirty 
   const { styles, colors, money } = useTheme();
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState(debt ? String(debt.paise / 100) : '');
+  const [memberPicker, setMemberPicker] = useState<'payer' | 'participant'>();
   const [payer, setPayer] = useState(debt?.from ?? 'me');
   const [date, setDate] = useState(dateKey(Date.now()));
   const [ids, setIds] = useState(group.members.map(m => m.id));
@@ -92,6 +101,9 @@ export function GroupPayment({ group, debt, entries, save, busy, onFocus, dirty 
       debt?.to === 'me' && e.direction === 'credit' && e.classification === 'income') && (!debt || e.amountPaise <= debt.paise));
   const possibleMatch = !link && total && candidates.some(e => e.amountPaise === total && dateKey(e.time) === date);
   const matches = candidates.filter(e => keyOf([e.merchant, e.reference, e.amountPaise / 100].join(' ')).includes(keyOf(query)));
+  function selectPayer(id: string) {
+    if (id !== payer) { dirty(); setPayer(id); setLink(undefined); setChoosing(false); }
+  }
   function submit() {
     save({ action: debt ? 'settle' : 'expense', groupId: group.id, title, amount: amount.trim(), payer, date,
       ...(link ? { entryId: link.id } : {}), ...(debt ? { recipient: debt.to } :
@@ -107,8 +119,10 @@ export function GroupPayment({ group, debt, entries, save, busy, onFocus, dirty 
       <TextInput accessibilityLabel="Expense description" style={styles.input} placeholder="What was it for?" maxLength={100}
         placeholderTextColor={colors.muted} value={title} onFocus={onFocus} onChangeText={v => { dirty(); setTitle(v); }} />
       <Text style={styles.rowTitle}>Paid by</Text>
-      <View style={styles.wrap}>{group.members.map(member => <Choice key={member.id} label={member.name} active={payer === member.id}
-        press={() => { if (member.id !== payer) { dirty(); setPayer(member.id); setLink(undefined); setChoosing(false); } }} />)}</View>
+      {group.members.length > 4 ? <Pressable accessibilityRole="button" style={styles.button} onPress={() => setMemberPicker('payer')}>
+        <Text style={styles.accent}>{name(payer)} · Change payer</Text>
+      </Pressable> : <View style={styles.wrap}>{group.members.map(member => <Choice key={member.id} label={member.name} active={payer === member.id}
+        press={() => selectPayer(member.id)} />)}</View>}
     </>}
     {!!candidates.length && !link && <Pressable accessibilityRole="button" accessibilityState={{ expanded: choosing }}
       style={styles.button} onPress={() => setChoosing(!choosing)}>
@@ -141,8 +155,16 @@ export function GroupPayment({ group, debt, entries, save, busy, onFocus, dirty 
       {total > debt.paise ? 'Amount exceeds the balance.' : 'Remaining · ' + money(debt.paise - total)}
     </Text> : <>
       <Text style={styles.rowTitle}>Split between</Text>
-      <View style={styles.wrap}>{group.members.map(member => <Choice key={member.id} label={member.name} active={ids.includes(member.id)}
-        press={() => { dirty(); setIds(toggle(ids, member.id)); }} />)}</View>
+      {group.members.length > 4 ? <Pressable accessibilityRole="button" style={styles.button} onPress={() => setMemberPicker('participant')}>
+        <Text style={styles.accent}>{ids.length} of {group.members.length} selected · Change</Text>
+      </Pressable> : <View style={styles.wrap}>{group.members.map(member => <Choice key={member.id} label={member.name} active={ids.includes(member.id)}
+        press={() => { dirty(); setIds(toggle(ids, member.id)); }} />)}</View>}
+      {memberPicker && <SearchSheet items={group.members} title={memberPicker === 'payer' ? 'Choose payer' : 'Choose participants'}
+        detail={m => (memberPicker === 'payer' ? payer === m.id : ids.includes(m.id)) ? 'Selected' : ''}
+        close={() => setMemberPicker(undefined)} select={m => {
+          if (memberPicker === 'payer') { selectPayer(m.id); setMemberPicker(undefined); }
+          else { dirty(); setIds(toggle(ids, m.id)); }
+        }} />}
       <View style={styles.wrap}>{[false, true].map(mode => <Choice key={String(mode)} label={mode ? 'Custom amounts' : 'Equally'}
         active={custom === mode} press={() => { dirty(); setCustom(mode); }} />)}</View>
       <View style={styles.panel}>

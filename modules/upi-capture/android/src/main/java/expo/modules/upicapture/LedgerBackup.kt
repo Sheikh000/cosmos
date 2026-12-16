@@ -127,7 +127,7 @@ private fun unpack(context: Context, db: SupportSQLiteDatabase, bytes: ByteArray
   val input = DataInputStream(bytes.inputStream())
   require(input.text() == context.packageName) { "Choose a backup from the same Cosmos app variant." }
   val version = input.readInt()
-  require(version == db.version || version == 9) { "This backup needs a different Cosmos database version." }
+  require(version == db.version || version == 10 || version == 9) { "This backup needs a different Cosmos database version." }
   val prefs = JSONObject(input.text())
   require(prefs.getString("theme") in setOf("light", "dark", "system"))
   prefs.getBoolean("hidden")
@@ -135,6 +135,7 @@ private fun unpack(context: Context, db: SupportSQLiteDatabase, bytes: ByteArray
   for (month in budgets.keys()) {
     require(YearMonth.parse(month).toString() == month && budgets.getLong(month) in 1..9007199254740991L)
   }
+  db.execSQL("DELETE FROM contact_links")
   for (table in tables.asReversed()) db.execSQL("DELETE FROM `$table`")
   for (table in if (version == 9) tables.dropLast(2) else tables) {
     val columns = db.columns(table)

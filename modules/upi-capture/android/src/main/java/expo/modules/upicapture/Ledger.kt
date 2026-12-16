@@ -34,6 +34,7 @@ internal class Ledger(context: Context) {
     val entries = dao.balanceEntries()
     val directory = FriendDirectory(dao.friends())
     val groups = directory.friends.groupBy(directory::root)
+    val contacts = dao.contactLinks().associateBy { it.friendId }
     val matches = dao.paymentMatches().groupBy { it.friendId }
     val balances = directory.balances(entries)
     return groups.keys.sortedBy { personKey(directory.label(it)) }.map { friend ->
@@ -46,7 +47,11 @@ internal class Ledger(context: Context) {
       val identifiers = groups.getValue(friend).flatMap { account ->
         matches[account.friendId].orEmpty().map { it.identifier }
       }
-      profile.asMap() + mapOf("fullName" to friend.name, "id" to friend.friendId, "aliases" to aliases,
+      val contact = contacts[friend.friendId]
+      val links = groups.getValue(friend).mapNotNull { contacts[it.friendId] }.filterNot { it.missing }
+      profile.asMap() + mapOf("contactNumber" to contact?.number.orEmpty(), "contactMissing" to (contact?.missing == true),
+        "contactNumbers" to links.map { it.number }, "previousNames" to links.map { it.previousName }.filter { it.isNotBlank() },
+        "fullName" to friend.name, "id" to friend.friendId, "aliases" to aliases,
         "nickname" to friend.nickname.orEmpty(), "archived" to friend.archived,
         "reminder" to (if (settled) "" else friend.reminder.orEmpty()), "paymentKeys" to identifiers)
     }
@@ -61,7 +66,7 @@ internal class Ledger(context: Context) {
         val renamed = friendRecord(change.name)
         val nickname = UpiParser.normalize(change.nickname)
         require(nickname.length <= 50) { "Use a shorter nickname." }
-        dao.updateFriend(owner.copy(name = renamed.name, nickname = nickname.ifBlank { null }))
+        dao.updateFriend(owner.copy(name = if (dao.contactLinks().any { it.friendId == owner.friendId }) owner.name else renamed.name, nickname = nickname.ifBlank { null }))
       }
       "archive" -> dao.updateFriend(owner.copy(archived = true))
       "restore" -> dao.updateFriend(owner.copy(archived = false))

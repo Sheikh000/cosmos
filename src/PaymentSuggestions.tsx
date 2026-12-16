@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
+import { SearchSheet } from './SearchSheet';
 import { hasFullName, matchesFriend, ownsName } from './FriendPicker';
 import { type Entry, type FriendChange, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
@@ -11,9 +12,18 @@ function matchPayment(entry: Entry, people: PersonBalance[]) {
   const identifier = entry.paymentKey;
   const saved = identifier && people.find(person => person.paymentKeys.includes(identifier));
   if (saved) return { person: saved, reason: 'Remembered payment match' };
-  const byId = identifier?.includes('@') && !identifier.includes(':') && people.find(person => ownsName(person, identifier));
-  if (byId) return { person: byId, reason: 'Linked UPI ID' };
   const merchant = entry.merchant;
+  const upi = identifier && !identifier.includes(':') && identifier.includes('@') ? keyOf(identifier) : '';
+  const source = upi ? upi.split('@')[0] : merchant ?? '';
+  const digits = source.replace(/[ ()-]/g, '');
+  const number = /^(?:\+?91)?[6-9]\d{9}$/.test(digits) ? '+91' + digits.slice(-10) : '';
+  const linked = people.filter(person =>
+    (!!number && person.contactNumbers.includes(number)) ||
+    (!!upi && (ownsName(person, upi) || person.previousNames.some(label => keyOf(label) === upi))));
+  if (linked.length > 1) return;
+  if (linked.length === 1) return { person: linked[0], reason: number && linked[0].contactNumbers.includes(number)
+    ? 'Linked contact number · Check before saving' : 'Linked UPI ID' };
+  if (number) return;
   if (!merchant) return;
   if (people.filter(person => hasFullName(person, merchant)).length > 1) return;
   const byName = people.find(person => ownsName(person, merchant));
@@ -28,10 +38,9 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
   review: (action: PaymentAction, friend: PersonBalance) => void;
   remember: (change: FriendChange) => void;
 }) {
-  const { styles, colors, money } = useTheme();
+  const { styles, money } = useTheme();
   const [chosen, setChosen] = useState('');
   const [choosing, setChoosing] = useState(false);
-  const [query, setQuery] = useState('');
   if (!entry.upi || entry.kind !== 'payment' || entry.review || entry.reversed || entry.status !== 'posted' ||
       entry.splitPaise || !['expense', 'income'].includes(entry.classification)) return null;
   const active = people.filter(item => !item.archived);
@@ -59,15 +68,8 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
       <Text style={primary ? styles.buttonText : styles.accent}>{label}</Text>
     </Pressable>;
   }
-  if (choosing) return <View style={styles.panel}>
-    <TextInput accessibilityLabel="Search friends" placeholder="Search friends" value={query} onChangeText={setQuery}
-      style={styles.input} placeholderTextColor={colors.muted} />
-    <View style={styles.wrap}>
-      {active.filter(item => matchesFriend(item, query)).slice(0, 8).map(item =>
-        option(item.name, () => { setChosen(item.id); setChoosing(false); }))}
-      {option('Cancel', () => setChoosing(false))}
-    </View>
-  </View>;
+  if (choosing) return <SearchSheet items={active} title="Match a friend" matches={matchesFriend}
+    close={() => setChoosing(false)} select={p => { setChosen(p.id); setChoosing(false); }} />;
   if (!friend) return <View style={styles.wrap}>{option('Match a friend', () => setChoosing(true))}</View>;
   return <View style={styles.panel}>
     <View style={styles.split}>

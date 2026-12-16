@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SearchSheet } from './SearchSheet';
 import { FriendManager } from './FriendManager';
 import { Avatar, FriendProfile, reminderLabel } from './FriendProfile';
 import { matchesFriend, ownsId } from './FriendPicker';
@@ -40,6 +41,7 @@ export function People({ people, groups, receive, pay, open, add, record }: {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<typeof filters[number]>('All');
   const [showSettled, setShowSettled] = useState(false);
+  const [allFriends, setAllFriends] = useState(false);
   const [byAmount, setByAmount] = useState(true);
   const shared = new Map(people.map(p => [p.id, friendGroups(groups, p)]));
   const hasGroupDebt = (p: PersonBalance) => shared.get(p.id)?.some(row => row.receive || row.pay);
@@ -106,7 +108,7 @@ export function People({ people, groups, receive, pay, open, add, record }: {
         </Pressable>}
       </View>
       <View style={styles.recentList}>
-        {visible.map((person, index) => {
+        {visible.slice(0, 20).map((person, index) => {
           const amounts = balances(person);
           return <Pressable key={person.id} accessibilityRole="button" onPress={() => open(person.id)}
             style={({ pressed }) => [styles.entryMain, index > 0 && styles.recentDivider, pressed && styles.pressed]}>
@@ -131,6 +133,13 @@ export function People({ people, groups, receive, pay, open, add, record }: {
             <Icon name="chevron-right" size={18} color={colors.muted} />
           </Pressable>;
         })}
+        {visible.length > 20 && <Pressable accessibilityRole="button" style={styles.button} onPress={() => setAllFriends(true)}>
+          <Text style={styles.accent}>View all ({visible.length})</Text>
+        </Pressable>}
+        {allFriends && <SearchSheet items={visible} title="Friends" matches={matchesFriend}
+          detail={p => [p.receivable && 'Owes you ' + money(p.receivable), p.payable && 'You owe ' + money(p.payable),
+            hasGroupDebt(p) && 'Group balances'].filter(Boolean).join(' · ') || p.nickname}
+          close={() => setAllFriends(false)} select={p => { setAllFriends(false); open(p.id); }} />}
         {!visible.length && filter === 'All' && !query && settled > 0 ? <Text style={styles.body}>All settled up</Text> : !visible.length && <View style={styles.panel}>
           <Text style={styles.body}>No matches for these filters.</Text>
           <Pressable accessibilityRole="button" style={styles.button} onPress={() => { setFilter('All'); setQuery(''); }}>

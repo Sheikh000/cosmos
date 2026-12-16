@@ -114,6 +114,11 @@ internal data class PaymentMatch(@PrimaryKey val identifier: String, val friendI
 
 @Dao
 internal interface LedgerDao {
+  @Query("SELECT * FROM contact_links") fun contactLinks(): List<ContactLink>
+  @Insert fun insertContact(link: ContactLink)
+  @Update fun updateContact(link: ContactLink)
+  @Query("DELETE FROM contact_links WHERE friendId = :id") fun unlinkContact(id: String)
+
   @Query("SELECT * FROM expense_groups ORDER BY title COLLATE NOCASE") fun expenseGroups(): List<ExpenseGroup>
   @Query("SELECT * FROM group_events ORDER BY localId DESC") fun groupEvents(): List<GroupEvent>
   @Query("SELECT * FROM transactions WHERE portableId IN (SELECT paymentId FROM group_events WHERE removed = 0)")
@@ -203,8 +208,8 @@ internal interface LedgerDao {
 }
 
 @Database(
-  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class, ExpenseGroup::class, GroupEvent::class],
-  version = 10,
+  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class, ExpenseGroup::class, GroupEvent::class, ContactLink::class],
+  version = 11,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
@@ -341,6 +346,16 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo11 = object : Migration(10, 11) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE contact_links (
+          friendId TEXT NOT NULL PRIMARY KEY, lookupKey TEXT NOT NULL, number TEXT NOT NULL,
+          missing INTEGER NOT NULL, previousName TEXT NOT NULL)""")
+        db.execSQL("CREATE UNIQUE INDEX index_contact_links_lookupKey ON contact_links(lookupKey)")
+        db.execSQL("CREATE UNIQUE INDEX index_contact_links_number ON contact_links(number)")
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
@@ -350,7 +365,7 @@ internal abstract class LedgerDatabase : RoomDatabase() {
         override fun onOpen(db: SupportSQLiteDatabase) {
           finishBackupRestore(context.applicationContext, db)
         }
-      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10).build().also { instance = it }
+      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10, migrationTo11).build().also { instance = it }
     }
   }
 }

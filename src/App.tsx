@@ -19,7 +19,8 @@ import { groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
-import { FriendPicker, hasFullName, ownsId, selectedId } from './FriendPicker';
+import { ContactButton, ContactContext, useContacts } from './ContactActions';
+import { FriendChoices, FriendPicker, hasFullName, ownsId, selectedId } from './FriendPicker';
 import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
 import { balanceBeforeRepayment, keyOf } from './spending';
@@ -90,7 +91,7 @@ export default function App() {
   const [month, setMonth] = useState(dateKey(Date.now()).slice(0, 7));
   const [data, setData] = useState<Snapshot>(emptySnapshot);
   const [loadedMonth, setLoadedMonth] = useState<string>();
-  const [coverage, setCoverage] = useState<Coverage>({ smsBuild: false, receive: false, read: false });
+  const [coverage, setCoverage] = useState<Coverage>({ smsBuild: false, contacts: false, receive: false, read: false });
   const [sheet, setSheet] = useState<Sheet>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [groupId, setGroupId] = useState('');
@@ -119,6 +120,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [navHeight, setNavHeight] = useState(70);
   const [picker, setPicker] = useState<'type' | 'category' | null>(null);
+  const [manualFriend, setManualFriend] = useState(false);
+  const [chosenFriendId, setChosenFriendId] = useState<string>();
   const [friendNickname, setFriendNickname] = useState('');
   const [friendName, setFriendName] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -156,6 +159,8 @@ export default function App() {
   const [scan, setScan] = useState<Scan>();
   const [csv, setCsv] = useState<CsvPreview>();
 
+  const draftOpen = useRef(false);
+  useEffect(() => { draftOpen.current = !!sheet && sheet !== 'person'; }, [sheet]);
   const { reloadPreferences } = theme;
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -174,10 +179,17 @@ export default function App() {
 
   useEffect(() => {
     const sequence = requestSequence;
-    void refresh();
+    async function resume() {
+      void refresh();
+      if (!draftOpen.current) {
+        try { if (await ledger.refreshContacts()) await refresh(); }
+        catch { /* Keep the saved name if the contacts provider is unavailable. */ }
+      }
+    }
+    void resume();
     const changes = ledger.addListener('onLedgerChange', () => { void refresh(); });
     const visibility = AppState.addEventListener('change', phase => {
-      if (phase === 'active') void refresh();
+      if (phase === 'active') void resume();
     });
     return () => {
       sequence.current++;
@@ -251,6 +263,7 @@ export default function App() {
   }
 
   function openManual(classification: Classification = 'expense', name = '', shared = false) {
+    setChosenFriendId(selectedId(people, name));
     setSplitBill(shared);
     initialDraft.current = { name, date: dateKey(Date.now()), type: classification };
     setExtraFields(false);
@@ -334,7 +347,7 @@ export default function App() {
     if (!values) return;
     const shares = validatedShares();
     if (!shares) return;
-    await ledger.saveManual({ ...values, merchant, friendId: selectedId(people, merchant), direction, details, shares });
+    await ledger.saveManual({ ...values, merchant, friendId: chosenFriendId ?? selectedId(people, merchant), direction, details, shares });
     setMonth(values.date.slice(0, 7));
     closeSheet();
     showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : details.classification === 'owed' ? 'Amount owed recorded.' : 'Transaction added.');
@@ -417,6 +430,7 @@ export default function App() {
     setAmount(String(entry.amountPaise / 100));
     setDate(dateKey(entry.time));
     setMerchant(entry.merchant ?? '');
+    setChosenFriendId(entry.personId ?? undefined);
     setAssignedFriend(entry.personName ?? entry.merchant ?? '');
     setDirection(entry.direction);
     setDetails({
@@ -442,6 +456,7 @@ export default function App() {
       setEqualSplit(true);
     } else {
       edit(entry);
+      setChosenFriendId(friend.id);
       setAssignedFriend(name);
       setDetails(previous => ({ ...previous, classification: 'lent', customTypeId: null }));
     }
@@ -452,7 +467,7 @@ export default function App() {
     if (!values) return;
     const shares = validatedShares();
     if (!shares) return;
-    const token = await ledger.editEntry(entry.id, { ...values, merchant, friendName: assignedFriend, friendId: selectedId(people, assignedFriend), direction, details, shares });
+    const token = await ledger.editEntry(entry.id, { ...values, merchant, friendName: assignedFriend, friendId: chosenFriendId ?? selectedId(people, assignedFriend), direction, details, shares });
     closeSheet();
     showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : 'Transaction updated.', token);
     await refresh();
@@ -506,6 +521,30 @@ export default function App() {
   const currentEntry = selectedEntry && (entries.find(item => item.id === selectedEntry.id)
     ?? people.flatMap(item => item.entries).find(item => item.id === selectedEntry.id)
     ?? selectedEntry);
+  // A contact choice can rename an existing participant or disambiguate two equal names.
+  useEffect(() => {
+    if (!sheet || !data.people.length) return;
+    const labels = new Map<string, string>();
+    for (const profile of data.people) {
+      labels.set(profile.id, profile.name);
+      for (const alias of profile.aliases) labels.set(alias.id, alias.name);
+    }
+    const label = chosenFriendId && labels.get(chosenFriendId);
+    if (label && sheet === 'manual' && (details.classification === 'lent' || details.classification === 'owed')) setMerchant(label);
+    if (label && sheet === 'details') setAssignedFriend(label);
+    if (sheet === 'split' || sheet === 'details' || sheet === 'manual') {
+      setParticipants(current => {
+        let changed = false;
+        const next = current.map(row => {
+          const name = row.friendId && labels.get(row.friendId);
+          if (!name || name === row.name) return row;
+          changed = true;
+          return { ...row, name };
+        });
+        return changed ? next : current;
+      });
+    }
+  }, [data.people, chosenFriendId, sheet, details.classification]);
   const customTypes = data.types ?? [];
   const reviewCount = entries.filter(item => item.review).length;
   const findCategory = (id: number | null) => data.categories.find(category => category.id === id);
@@ -541,7 +580,8 @@ export default function App() {
   }
 
   function friendPicker(editing = false) {
-    const select = (name: string) => {
+    const select = (name: string, id?: string) => {
+      setChosenFriendId(id);
       if (editing) setAssignedFriend(name);
       else setMerchant(name);
       setDetails({ ...details, remember: false });
@@ -709,7 +749,7 @@ export default function App() {
   const splitError = tooMuch ? (myShare < 0
     ? `Reduce the friends’ shares by at least ${formatMoney(1 - myShare)} to leave a share for yourself.`
     : 'Leave at least ₹0.01 for yourself.') : '';
-  const duplicateFriends = new Set(shares.map(s => keyOf(s.name))).size !== shares.length;
+  const duplicateFriends = new Set(shares.map(s => s.friendId ?? 'name:' + keyOf(s.name))).size !== shares.length;
   const invalidShares = shares.some(s => !s.name || !/^\d+(?:\.\d{1,2})?$/.test(s.amount) || Number(s.amount) <= 0);
 
   const validSplit = !invalidShares && !duplicateFriends && !tooMuch;
@@ -780,6 +820,7 @@ export default function App() {
       leaveDraft(!!typeName.trim() || typeBase !== 'owed', () => { Keyboard.dismiss(); setAddingType(false); });
       return;
     }
+    if (sheet === 'friend' && manualFriend && !friendName && !friendNickname) { setManualFriend(false); return; }
     if (sheet === 'friend') { leaveDraft(!!friendName.trim() || !!friendNickname.trim(), closeSheet); return; }
     if (sheet === 'manual' || sheet === 'paste') {
       confirmDiscard(() => {
@@ -871,6 +912,11 @@ export default function App() {
       </TransactionSummary>
     );
     if (sheet === 'friend') {
+      if (!manualFriend) return <>
+        <ContactButton primary />
+        {button('Create manually', () => setManualFriend(true), false, busy, 'account-plus-outline')}
+        <Text style={styles.small}>Choose a saved phone number or enter a name for someone outside your contacts.</Text>
+      </>;
       const matches = people.filter(item => hasFullName(item, friendName));
       const similar = people.filter(item => {
         const compact = (value: string) => keyOf(value).replace(/[\s._-]+/g, '');
@@ -905,7 +951,7 @@ export default function App() {
         <Text style={styles.rowTitle}>Amount (₹)</Text>
         <TextInput accessibilityLabel="Amount in rupees" autoFocus={!screenReader} keyboardType="decimal-pad" style={[styles.input, styles.balanceAmount]}
           placeholder="0" placeholderTextColor={colors.muted} value={amount} onChangeText={setAmount} onFocus={revealFocusedField} />
-        {field(lending ? 'Lent to' : 'I owe', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); },
+        {field(lending ? 'Lent to' : 'I owe', merchant, value => { setChosenFriendId(undefined); setMerchant(value); setDetails({ ...details, remember: false }); },
           { placeholder: 'Choose or enter a name' })}
         {friendPicker()}
         {dateField()}
@@ -919,7 +965,7 @@ export default function App() {
         <QuickEntry month={month} entries={entries} categories={data.categories} friendPicker={friendPicker()}
           details={details} merchant={merchant} amount={amount} onAmount={setAmount} onFocus={revealFocusedField}
           customLabel={customTypes.find(type => type.id === details.customTypeId)?.name}
-          onMerchant={value => { setMerchant(value); setDetails({ ...details, remember: false }); }}
+          onMerchant={value => { setChosenFriendId(undefined); setMerchant(value); setDetails({ ...details, remember: false }); }}
           onCategory={categoryId => setDetails({ ...details, categoryId, remember: false })}
           onPicker={openPicker} onType={chooseType} typeOptions={<>
             {details.classification === 'owed' && <Text style={styles.small}>This amount stays out of spending.</Text>}
@@ -965,7 +1011,7 @@ export default function App() {
       <>
         {field('Name or payee', merchant, value => { setMerchant(value); setDetails({ ...details, remember: false }); })}
         {(details.classification === 'lent' || details.classification === 'owed') &&
-          <>{field('Friend', assignedFriend, setAssignedFriend, { placeholder: 'Search or add a friend' })}
+          <>{field('Friend', assignedFriend, value => { setChosenFriendId(undefined); setAssignedFriend(value); }, { placeholder: 'Search or add a friend' })}
             {friendPicker(true)}</>}
         {field('Amount (₹)', amount, setAmount, { numeric: true })}
         {dateField()}
@@ -1011,10 +1057,10 @@ export default function App() {
           <View style={styles.panel}>
             <Text style={styles.rowTitle}>{direction === 'credit' ? 'Repayment received from' : 'Paid back to'}</Text>
             {!repaymentEntry && selectedPerson ? <Text style={styles.heading}>{selectedPerson.name}</Text> :
-              <View style={styles.wrap}>
-                {matching.map(item => chip(item.name, item === selectedPerson,
-                  () => setRepaymentId(item.id), item.id, 'account-outline'))}
-              </View>}
+              <>
+                {!!selectedPerson && <Text style={styles.rowTitle}>{selectedPerson.name}</Text>}
+                <FriendChoices people={matching} selected={selectedPerson?.id} select={p => setRepaymentId(p.id)} />
+              </>}
             {!matching.length && <Text style={styles.body}>No eligible balance for this payment.</Text>}
             {selectedPerson && <View style={styles.split}>
               <Text style={styles.small}>{before === 0 ? 'Settled before payment' : before > 0 ? 'They owed you' : 'You owed them'}</Text>
@@ -1192,7 +1238,7 @@ export default function App() {
     </BottomSheet>;
   }
 
-  const showBack = (sheet === 'categories' && !!categoryDraft) || ((sheet === 'types' || sheet === 'manual') && addingType) || sheet === 'split' || sheet === 'details' || sheet === 'repayment' ||
+  const showBack = (sheet === 'friend' && manualFriend) || (sheet === 'categories' && !!categoryDraft) || ((sheet === 'types' || sheet === 'manual') && addingType) || sheet === 'split' || sheet === 'details' || sheet === 'repayment' ||
     (sheet === 'summary' && summaryFromPerson.current) || (sheet === 'manual' && !!initialDraft.current.name);
   const titles: Record<NonNullable<Sheet>, string> = {
     summary: 'Transaction details',
@@ -1211,11 +1257,14 @@ export default function App() {
     csv: 'CSV import preview',
     scan: 'Month sync preview',
   };
+  const contacts = useContacts({ people, busy, run, refresh, allowed: coverage.contacts,
+    open: id => { setPersonId(id); setSheet('person'); } });
   const editingType = addingType && (sheet === 'manual' || sheet === 'details' || sheet === 'types');
   const sheetTitle = editingType ? 'Add transaction type' : sheet ? titles[sheet] : '';
 
   return (
     <ThemeContext.Provider value={theme}>
+    <ContactContext.Provider value={contacts.actions}>
     <SafeAreaProvider>
       <SafeAreaView style={styles.root}>
         <StatusBar barStyle={night ? 'light-content' : 'dark-content'} />
@@ -1257,7 +1306,7 @@ export default function App() {
             </Pressable>}
             <People people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
               open={id => { setPersonId(id); setSheet('person'); }}
-              add={() => { setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />
+              add={() => { setManualFriend(false); setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />
             </>}
           </>}
           {tab === 'Insights' && <Insights key={month} month={month} entries={entries} categories={data.categories}
@@ -1366,6 +1415,8 @@ export default function App() {
         </Modal>
       </SafeAreaView>
     </SafeAreaProvider>
+    {contacts.review}
+    </ContactContext.Provider>
     </ThemeContext.Provider>
   );
 }
