@@ -195,7 +195,7 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSm
         <Text style={styles.body}>Backups are encrypted. CSV files are readable by anyone with access.</Text>
       </>)}
       {row('information-outline', 'About Cosmos', version,
-        <Text style={styles.body}>{coverage.smsBuild ? 'Cosmos SMS' : 'Cosmos'} tracks UPI payments, personal spending and shared expenses offline. Amounts are in rupees and dates follow Indian Standard Time.</Text>)}
+        <Text style={styles.body}>Cosmos tracks UPI payments, personal spending and shared expenses offline. Amounts are in rupees and dates follow Indian Standard Time.</Text>)}
     </>)}
   </>;
 }

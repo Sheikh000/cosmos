@@ -34,7 +34,7 @@ COSMOS_SMS=1 npm run prebuild:android
 yarn android
 ```
 
-Select your phone when Expo prompts. The debug build runs the native SMS module and loads JavaScript from Metro. If Metro is already running locally, run `adb reverse tcp:8081 tcp:8081` and open **Cosmos SMS** on the phone. Keep Metro running during development. JavaScript edits reload through Metro, and Kotlin or manifest changes require a rebuild. A development session uses the USB connection for Metro. The release APK continues to bundle JavaScript and declares no internet permission.
+Select your phone when Expo prompts. The debug build runs the native SMS module and loads JavaScript from Metro. If Metro is already running locally, run `adb reverse tcp:8081 tcp:8081` and open **Cosmos** on the phone. Both variants use this name. The SMS build has **Settings → SMS & Automation**. Keep Metro running during development. JavaScript edits reload through Metro, and Kotlin or manifest changes require a rebuild. A development session uses the USB connection for Metro. The release APK continues to bundle JavaScript and declares no internet permission.
 
 If Linux detects the phone over USB but ADB lists no device, restart the SDK's ADB server with `adb kill-server` followed by `ADB_LIBUSB=1 adb start-server`, then check `adb devices -l` again.
 

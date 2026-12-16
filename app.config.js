@@ -2,7 +2,7 @@ const sms = process.env.COSMOS_SMS === '1';
 
 module.exports = {
   expo: {
-    name: sms ? 'Cosmos SMS' : 'Cosmos',
+    name: 'Cosmos',
     slug: 'cosmos-ledger',
     version: '0.1.0',
     platforms: ['android'],
