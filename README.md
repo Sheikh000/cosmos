@@ -2,6 +2,14 @@
 
 Cosmos is an Android-only UPI expense ledger. All parsing, rules, and records are stored and processed on the device. The two build modes use separate Android package IDs and separate databases.
 
+## Home and adding payments
+
+Swipe horizontally on the spending card or use the month arrows. Tap the spending total for Insights. **Set monthly budget** saves a limit for just the selected month. The progress bar uses personal spending, including your portion of shared bills. Tap the budget again to edit or remove it.
+
+The eye button masks displayed amounts across tabs and hides budget controls. Editing existing amounts requires showing them again. This is a display preference. Text you enter, notes and exports may still contain amounts. Privacy and monthly limits are saved locally for each app variant and are separate from CSV data.
+
+Tap **+** for expense, income, lending, borrowing, split bills, settlement, transfers or pasted SMS. **Split bill** starts with the full amount and requires participants. **Settle up** lists outstanding balances and opens a prefilled repayment for review.
+
 ## Build for a phone
 
 Use Node.js, Java 17, Android SDK 36, and the Android NDK requested by Expo's generated project.

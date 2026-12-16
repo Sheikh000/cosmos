@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, categoryIcon } from './icons';
-import { formatMoney, type Category, type Entry } from './ledger';
+import { type Category, type Entry } from './ledger';
 import { merchantsFor, type summarize } from './spending';
 import { useTheme } from './theme';
 
@@ -21,7 +21,7 @@ function paymentCount(count: number) {
 }
 
 function MerchantList({ payments, renderPayments }: { payments: Entry[]; renderPayments: Payments }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   const [selected, setSelected] = useState('');
   const [all, setAll] = useState(false);
   const merchants = useMemo(() => merchantsFor(payments), [payments]);
@@ -33,9 +33,9 @@ function MerchantList({ payments, renderPayments }: { payments: Entry[]; renderP
           onPress={() => setSelected(open ? '' : item.name)}>
           <View style={styles.grow}>
             <Text style={styles.rowTitle}>{item.name}</Text>
-            <Text style={styles.small}>{paymentCount(item.entries.length)} · Avg {formatMoney(Math.round(item.sum / item.entries.length))}</Text>
+            <Text style={styles.small}>{paymentCount(item.entries.length)} · Avg {money(Math.round(item.sum / item.entries.length))}</Text>
           </View>
-          <Text style={styles.amount}>{formatMoney(item.sum)}</Text>
+          <Text style={styles.amount}>{money(item.sum)}</Text>
           <Icon name={open ? 'chevron-up' : 'chevron-down'} color={colors.muted} size={18} />
         </Pressable>
         {open && renderPayments(item.entries)}
@@ -67,7 +67,7 @@ export function Disclosure({ title, subtitle, children }: { title: string; subti
 export function SpendingBreakdown({ current, prior, categories, baseline, renderPayments }: {
   current: Summary; prior: Summary; categories: Category[]; baseline: string; renderPayments: Payments;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   const [changes, setChanges] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [expanded, setExpanded] = useState<number>();
@@ -89,7 +89,7 @@ export function SpendingBreakdown({ current, prior, categories, baseline, render
   const ranked = byChange ? moves : top;
   const biggest = moves[0];
   const observation = compare && biggest ?
-    'You spent ' + formatMoney(Math.abs(biggest.delta)) + (biggest.delta > 0 ? ' more on ' : ' less on ') +
+    'You spent ' + money(Math.abs(biggest.delta)) + (biggest.delta > 0 ? ' more on ' : ' less on ') +
       biggest.name + ' compared with ' + baseline + '.' :
     compare ? 'Spending stayed the same in every category.' :
     top.length ? top[0].name + ' accounted for ' + percent(top[0].sum, current.total) + ' of your spending.' : '';
@@ -127,10 +127,10 @@ export function SpendingBreakdown({ current, prior, categories, baseline, render
               </View>
               <View style={styles.grow}>
                 <Text style={styles.rowTitle}>{group.name}</Text>
-                <Text style={styles.small}>{byChange ? formatMoney(group.before) + ' → ' + formatMoney(group.sum) : paymentCount(group.entries.length)}</Text>
+                <Text style={styles.small}>{byChange ? money(group.before) + ' → ' + money(group.sum) : paymentCount(group.entries.length)}</Text>
               </View>
               <View style={local.numbers}>
-                <Text style={styles.amount}>{byChange ? (group.delta > 0 ? '+' : '−') : ''}{formatMoney(amount)}</Text>
+                <Text style={styles.amount}>{byChange ? (group.delta > 0 ? '+' : '−') : ''}{money(amount)}</Text>
                 {!byChange && <Text style={styles.small}>{percent(amount, current.total)}</Text>}
               </View>
               <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
@@ -140,9 +140,9 @@ export function SpendingBreakdown({ current, prior, categories, baseline, render
             </View>
           </Pressable>
           {open && <View style={styles.shareCard}>
-            {compare && <Text style={styles.small}>{baseline} · {formatMoney(group.before)}</Text>}
+            {compare && <Text style={styles.small}>{baseline} · {money(group.before)}</Text>}
             {group.entries.length ? <>
-              <Text style={styles.body}>Average per payment · {formatMoney(Math.round(group.sum / group.entries.length))}</Text>
+              <Text style={styles.body}>Average per payment · {money(Math.round(group.sum / group.entries.length))}</Text>
               <Text style={styles.rowTitle}>Merchants</Text>
               <MerchantList payments={group.entries} renderPayments={renderPayments} />
               <Pressable accessibilityRole="button" style={styles.button} accessibilityState={{ expanded: showPayments }}

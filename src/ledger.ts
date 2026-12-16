@@ -143,6 +143,10 @@ interface LedgerModule {
   snapshot(month: string): Promise<Snapshot>;
   allEntries(): Promise<Entry[]>;
   monthEntries(month: string): Promise<Entry[]>;
+  amountsHidden(): boolean;
+  hideAmounts(hidden: boolean): void;
+  monthBudget(month: string): number;
+  setMonthBudget(month: string, paise: number): void;
   getTheme(): ThemeChoice;
   setTheme(theme: ThemeChoice): void;
   updateRule(key: string, direction: Direction, categoryId: number | null): Promise<void>;

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { matchesFriend, namesOf, ownsName } from './FriendPicker';
 import { Icon } from './icons';
-import { formatMoney, type PersonBalance } from './ledger';
+import type { PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
@@ -64,7 +64,7 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
   equal: boolean; setEqual: (equal: boolean) => void; shares: Participant[];
   changeAmount: (index: number, value: string) => void; total: number; mine: number; valid: boolean; onFocus: () => void;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   return <>
     <View style={styles.split}>
       {[true, false].map(mode => <Pressable key={String(mode)} accessibilityRole="button"
@@ -75,11 +75,11 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
     </View>
     <View style={styles.panel}>
       <View style={styles.split}><Text style={styles.rowTitle}>You</Text>
-        <Text style={styles.amount}>{valid ? formatMoney(mine) : '—'}</Text>
+        <Text style={styles.amount}>{valid ? money(mine) : '—'}</Text>
       </View>
       {shares.map((share, index) => <View key={share.name} style={[styles.split, styles.recentDivider, local.share]}>
         <Text style={[styles.body, styles.grow]}>{share.name}</Text>
-        {equal ? <Text style={styles.amount}>{formatMoney(Math.round(Number(share.amount) * 100))}</Text> :
+        {equal ? <Text style={styles.amount}>{money(Math.round(Number(share.amount) * 100))}</Text> :
           <TextInput accessibilityLabel={'Share for ' + share.name + ' in rupees'} value={share.amount} keyboardType="decimal-pad"
             style={[styles.input, local.amount]} placeholder="₹0" placeholderTextColor={colors.muted}
             onFocus={onFocus} selectTextOnFocus onChangeText={value => changeAmount(index, value)} />}
@@ -87,10 +87,10 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
     </View>
     {!equal && <Text style={styles.small}>Enter each friend’s share. The remaining amount is yours.</Text>}
     <View style={styles.panel} accessibilityLiveRegion="polite">
-      <View style={styles.split}><Text style={styles.body}>Total paid</Text><Text style={styles.amount}>{formatMoney(total)}</Text></View>
-      <View style={styles.split}><Text style={styles.body}>Your expense</Text><Text style={styles.amount}>{valid ? formatMoney(mine) : '—'}</Text></View>
+      <View style={styles.split}><Text style={styles.body}>Total paid</Text><Text style={styles.amount}>{money(total)}</Text></View>
+      <View style={styles.split}><Text style={styles.body}>Your expense</Text><Text style={styles.amount}>{valid ? money(mine) : '—'}</Text></View>
       <View style={styles.split}><Text style={styles.rowTitle}>You’ll receive</Text>
-        <Text style={[styles.balanceAmount, styles.accent]}>{valid ? formatMoney(total - mine) : '—'}</Text>
+        <Text style={[styles.balanceAmount, styles.accent]}>{valid ? money(total - mine) : '—'}</Text>
       </View>
     </View>
   </>;

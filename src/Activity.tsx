@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
-import { describePayment } from './accessibility';
+import { TransactionRow } from './TransactionRow';
 import { ActivityOptions } from './ActivityOptions';
-import { defaults, groupActivity, paymentStatus, paymentTime, paymentType, typeLabels, type Filters } from './activityFilters';
-import { dateKey, formatMoney, ledger, monthLabel, type Entry, type Snapshot } from './ledger';
-import { personal } from './spending';
-import { categoryIcon, Icon } from './icons';
+import { defaults, groupActivity, paymentTime, typeLabels, type Filters } from './activityFilters';
+import { dateKey, ledger, monthLabel, type Entry, type Snapshot } from './ledger';
+import { Icon } from './icons';
 import { MonthPicker } from './MonthPicker';
 import { useTheme } from './theme';
 
@@ -23,7 +22,7 @@ interface Props {
 }
 
 export function Activity({ data, month, onMonth, filters, onChange, onOpen, loading, error, retry }: Props) {
-  const { colors, styles } = useTheme();
+  const { colors, styles, money, hidden } = useTheme();
   const [options, setOptions] = useState(false);
   const [history, setHistory] = useState<Entry[]>();
   const [failed, setFailed] = useState(false);
@@ -58,8 +57,8 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
     quick.some(key => key === filters.type) ? null : typeLabels[filters.type],
     filters.category === null ? null : names.get(filters.category) ?? 'Unknown category',
     filters.person.trim(),
-    filters.minimum && 'From ₹' + filters.minimum,
-    filters.maximum && 'Up to ₹' + filters.maximum,
+    filters.minimum && (hidden ? 'Minimum set' : 'From ₹' + filters.minimum),
+    filters.maximum && (hidden ? 'Maximum set' : 'Up to ₹' + filters.maximum),
   ].filter(Boolean);
   const filtered = wide || !!filters.query || details.length > 0 || filters.type !== 'all';
   const today = dateKey(Date.now());
@@ -120,34 +119,10 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
       renderSectionHeader={({ section }) => <View style={[styles.split, local.day]}>
         <Text accessibilityRole="header" style={[styles.dayLabel, styles.grow]}>{section.key === today ? 'Today' : section.key === yesterday ?
           'Yesterday' : dayFormat.format(section.data[0].time)}</Text>
-        <Text style={[styles.dayLabel, local.amount]}>Spent {formatMoney(section.spent)}</Text>
+        <Text style={[styles.dayLabel, local.amount]}>Spent {money(section.spent)}</Text>
       </View>}
-      renderItem={({ item, index, section }) => {
-        const category = categories.get(item.categoryId ?? 0);
-        const status = paymentStatus(item);
-        const credit = item.direction === 'credit';
-        const label = paymentType(item, data.types);
-        const meta = [category?.name, !category || item.classification !== 'expense' || item.kind !== 'payment' || item.customTypeId ? label : '',
-          paymentTime(item)].filter(Boolean).join(' · ');
-        return <Pressable accessibilityRole="button" accessibilityLabel={describePayment(item, meta)}
-          accessibilityHint="Open transaction details" onPress={() => onOpen(item)}
-          style={({ pressed }) => [styles.entryMain, { backgroundColor: colors.surface },
-            index ? styles.recentDivider : local.first, index === section.data.length - 1 && local.last, pressed && styles.pressed]}>
-          <View style={[styles.categoryBadge, { backgroundColor: category ? category.color + '28' : colors.soft }]}>
-            <Icon name={category ? categoryIcon(category.icon) : credit ? 'arrow-bottom-left' : 'arrow-top-right'}
-              color={colors.accent} size={21} />
-          </View>
-          <View style={styles.grow}>
-            <Text style={styles.rowTitle} numberOfLines={2}>{item.personName || item.merchant || item.purpose || 'UPI payment'}</Text>
-            <Text style={styles.small}>{meta}</Text>
-            {status !== 'Completed' && <Text style={[styles.small, { color: colors.warning }]}>{status}</Text>}
-            {item.splitPaise > 0 && <Text style={[styles.small, styles.accent]}>Split · Your share {formatMoney(personal(item))}</Text>}
-          </View>
-          <Text style={[styles.amount, local.amount, credit && status === 'Completed' && styles.accent]} numberOfLines={1} adjustsFontSizeToFit>
-            {item.kind === 'obligation' || status !== 'Completed' ? '' : credit ? '+' : '−'}{formatMoney(item.amountPaise)}
-          </Text>
-        </Pressable>;
-      }} />
+      renderItem={({ item, index, section }) => <TransactionRow item={item} category={categories.get(item.categoryId ?? 0)}
+        types={data.types} when={paymentTime(item)} first={!index} last={index === section.data.length - 1} onOpen={onOpen} />} />
     {options && <ActivityOptions filters={filters} month={month} categories={data.categories}
       close={() => setOptions(false)} apply={values => { setOptions(false); onChange(values); }} />}
   </View>;
@@ -161,7 +136,5 @@ const local = StyleSheet.create({
   controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   quick: { flexGrow: 1, paddingHorizontal: 5, borderRadius: 14, gap: 3 },
   day: { paddingTop: 8, paddingHorizontal: 4 },
-  first: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-  last: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
   amount: { maxWidth: '42%', textAlign: 'right' },
 });

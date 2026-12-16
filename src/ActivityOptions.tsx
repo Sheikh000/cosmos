@@ -10,7 +10,7 @@ import { useTheme } from './theme';
 export function ActivityOptions({ filters, categories, month, close, apply }: {
   filters: Filters; categories: Category[]; month: string; close: () => void; apply: (filters: Filters) => void;
 }) {
-  const { colors, styles, reduceMotion } = useTheme();
+  const { colors, styles, reduceMotion, hidden } = useTheme();
   const [draft, setDraft] = useState(filters);
   const error = validRange(draft);
   function change(values: Partial<Filters>) {
@@ -34,7 +34,7 @@ export function ActivityOptions({ filters, categories, month, close, apply }: {
     </Pressable>;
   }
   function input(field: 'person' | 'minimum' | 'maximum', label: string) {
-    return <TextInput style={[styles.input, field !== 'person' && styles.grow]} value={draft[field]}
+    return <TextInput style={[styles.input, field !== 'person' && styles.grow]} value={draft[field]} secureTextEntry={hidden && field !== 'person'}
       accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.muted}
       keyboardType={field === 'person' ? 'default' : 'decimal-pad'} onChangeText={value => change({ [field]: value })} />;
   }

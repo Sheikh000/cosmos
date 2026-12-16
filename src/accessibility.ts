@@ -22,12 +22,12 @@ export function useAccessibilityPreferences() {
   return { reduceMotion, screenReader, highContrast };
 }
 
-export function describePayment(entry: Entry, context: string) {
+export function describePayment(entry: Entry, context: string, money: typeof formatMoney) {
   const status = paymentStatus(entry);
   const amount = entry.kind === 'obligation' ? 'Amount owed' : status !== 'Completed' ? status :
     entry.direction === 'credit' ? 'Received' : 'Paid';
   return [entry.personName || entry.merchant || entry.purpose || 'UPI payment',
-    amount + ' ' + formatMoney(entry.amountPaise), context,
-    entry.splitPaise > 0 && 'Your share ' + formatMoney(entry.amountPaise - entry.splitPaise)]
+    amount + ' ' + money(entry.amountPaise), context,
+    entry.splitPaise > 0 && 'Your share ' + money(entry.amountPaise - entry.splitPaise)]
     .filter(Boolean).join(', ');
 }

@@ -103,6 +103,23 @@ class UpiCaptureModule : Module() {
       ledger().snapshot(start, end)
     }
 
+    Function("amountsHidden") {
+      context().getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("hidden", false)
+    }
+    Function("hideAmounts") { hidden: Boolean ->
+      context().getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("hidden", hidden).apply()
+    }
+    Function("monthBudget") { month: String ->
+      context().getSharedPreferences("budgets", Context.MODE_PRIVATE).getLong(YearMonth.parse(month).toString(), 0L)
+    }
+    Function("setMonthBudget") { month: String, paise: Long ->
+      require(paise in 0L..9007199254740991L)
+      val editor = context().getSharedPreferences("budgets", Context.MODE_PRIVATE).edit()
+      val key = YearMonth.parse(month).toString()
+      if (paise == 0L) editor.remove(key) else editor.putLong(key, paise)
+      editor.apply()
+    }
+
     Function("getTheme") {
       context().getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("theme", "system") ?: "system"
     }

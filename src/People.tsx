@@ -4,7 +4,7 @@ import { FriendManager } from './FriendManager';
 import { Avatar, FriendProfile, reminderLabel } from './FriendProfile';
 import { matchesFriend, ownsName } from './FriendPicker';
 import { Icon } from './icons';
-import { formatMoney, type Direction, type FriendChange, type Entry, type PersonBalance } from './ledger';
+import { type Direction, type FriendChange, type Entry, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
@@ -34,7 +34,7 @@ export function People({ people, receive, pay, open, add, record }: {
   people: PersonBalance[]; receive: number; pay: number;
   open: (name: string) => void; add: () => void; record: RecordMoney;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<typeof filters[number]>('All');
   const [showSettled, setShowSettled] = useState(false);
@@ -61,16 +61,16 @@ export function People({ people, receive, pay, open, add, record }: {
         </Pressable>
       </View>
       <Text style={[styles.balanceAmount, { color: receive < pay ? colors.warning : colors.accent }]}>
-        {receive === pay ? 'Net balance ₹0' : (receive > pay ? 'You are owed ' : 'You owe ') + formatMoney(Math.abs(receive - pay))}
+        {receive === pay ? 'Net balance ' + money(0) : (receive > pay ? 'You are owed ' : 'You owe ') + money(Math.abs(receive - pay))}
       </Text>
       <View style={styles.split}>
         <View style={styles.grow}>
           <Text style={styles.small}>To receive</Text>
-          <Text style={[styles.balanceAmount, styles.accent]} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(receive)}</Text>
+          <Text style={[styles.balanceAmount, styles.accent]} numberOfLines={1} adjustsFontSizeToFit>{money(receive)}</Text>
         </View>
         <View style={[styles.grow, local.rightColumn, { borderColor: colors.line }]}>
           <Text style={styles.small}>To pay</Text>
-          <Text style={styles.balanceAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(pay)}</Text>
+          <Text style={styles.balanceAmount} numberOfLines={1} adjustsFontSizeToFit>{money(pay)}</Text>
         </View>
       </View>
     </View>
@@ -118,7 +118,7 @@ export function People({ people, receive, pay, open, add, record }: {
             <View style={local.values}>
               {amounts.map(row => <View key={row.flow} style={local.value}>
                 <Text style={styles.small}>{row.label}</Text>
-                <Text style={[styles.amount, { color: row.flow === 'credit' ? colors.accent : colors.warning }]}>{formatMoney(Math.abs(row.value))}</Text>
+                <Text style={[styles.amount, { color: row.flow === 'credit' ? colors.accent : colors.warning }]}>{money(Math.abs(row.value))}</Text>
               </View>)}
             </View>
             <Icon name="chevron-right" size={18} color={colors.muted} />
@@ -159,7 +159,7 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
   people: PersonBalance[]; manage: (change: FriendChange) => void;
   person: PersonBalance; record: RecordMoney; repay: (flow: Direction) => void; open: (entry: Entry) => void;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   const amounts = balances(person);
   const [mode, setMode] = useState<'accounts' | 'select' | 'move' | null>(null);
   const [ids, setIds] = useState<number[]>([]);
@@ -168,7 +168,7 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
   const rows = timeline(person).filter(({ entry, type, label, delta }) =>
     (filter === 'All' || filter === type) &&
     [label, entry.notes, entry.purpose, entry.merchant, entry.tags, entry.reference, day.format(entry.time),
-      String(Math.abs(delta) / 100), formatMoney(Math.abs(delta))].some(value => value && keyOf(value).includes(keyOf(query))));
+      String(Math.abs(delta) / 100), money(Math.abs(delta))].some(value => value && keyOf(value).includes(keyOf(query))));
   if (mode === 'accounts' || mode === 'move') return <FriendManager person={person} people={people}
     ids={mode === 'move' ? ids : null} manage={manage} cancel={() => setMode(null)} />;
   return <>
@@ -177,7 +177,7 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
     {amounts.map(row => <View key={row.flow} style={styles.panel}>
       <Text style={styles.body}>{row.value < 0 ? row.label : row.flow === 'credit' ? person.name + ' owes you' : 'You owe ' + person.name}</Text>
       <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.spendingAmount, row.value > 0 && row.flow === 'credit' && styles.accent]}>
-        {formatMoney(Math.abs(row.value))}
+        {money(Math.abs(row.value))}
       </Text>
       {row.value > 0 && <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => repay(row.flow)}>
         <Icon name={row.flow === 'credit' ? 'arrow-bottom-left' : 'arrow-top-right'} size={20} color={colors.accentText} />
@@ -185,7 +185,7 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
       </Pressable>}
     </View>)}
     {!!person.grossReceive && !!person.grossPay && <Text style={styles.small}>
-      Before offsetting · To receive {formatMoney(person.grossReceive)} · To pay {formatMoney(person.grossPay)}
+      Before offsetting · To receive {money(person.grossReceive)} · To pay {money(person.grossPay)}
     </Text>}
     {!person.archived && <MoneyActions record={record} name={person.name} />}
     <Pressable accessibilityRole="button" style={styles.button} onPress={() => setMode('accounts')}>
@@ -224,10 +224,10 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
           </View>
           <View style={local.values}>
             <Text style={[styles.amount, { color: delta > 0 ? colors.accent : colors.warning }]}>
-              {delta > 0 ? '+' : '−'}{formatMoney(Math.abs(delta))}
+              {delta > 0 ? '+' : '−'}{money(Math.abs(delta))}
             </Text>
             <Text style={styles.small}>{balance === 0 ? 'Settled' :
-              (balance > 0 ? 'Owes you ' : 'You owe ') + formatMoney(Math.abs(balance))}</Text>
+              (balance > 0 ? 'Owes you ' : 'You owe ') + money(Math.abs(balance))}</Text>
           </View>
           <Icon name={mode ? selected ? 'check-circle' : 'circle-outline' : 'chevron-right'} size={18} color={selected ? colors.accent : colors.muted} />
         </Pressable>;

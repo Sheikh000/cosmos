@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
-import { formatMoney, type FriendChange, type PersonBalance } from './ledger';
+import { type FriendChange, type PersonBalance } from './ledger';
 import { useTheme } from './theme';
 import { matchesFriend } from './FriendPicker';
 
@@ -8,7 +8,7 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
   person: PersonBalance; people: PersonBalance[]; ids: number[] | null;
   manage: (change: FriendChange) => void; cancel: () => void;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   const [query, setQuery] = useState('');
   const owner = person.id;
   const choices = people.filter(item => item !== person && !item.archived && matchesFriend(item, query));
@@ -50,7 +50,7 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
           { action: 'move', owner, target: item.id, ids }) :
           confirm('Merge ' + item.name + ' into ' + person.name + '?',
             item.entries.length + ' transactions will be linked. ' + (net > 0 ? 'They will owe you ' : net < 0 ? 'You will owe ' : 'Settled · ') +
-            formatMoney(Math.abs(net)) + '. You can undo this in Linked accounts.',
+            money(Math.abs(net)) + '. You can undo this in Linked accounts.',
             { action: 'merge', owner, target: item.id })}>
         <Text style={[styles.body, styles.grow]}>{item.name}</Text>
         <Text style={styles.accent}>{ids ? 'Move' : 'Merge'}</Text>

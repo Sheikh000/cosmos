@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { paymentTime, paymentStatus, paymentType } from './activityFilters';
 import { categoryIcon, Icon } from './icons';
-import { countsAsSpending, formatMoney, type Entry, type Snapshot } from './ledger';
+import { countsAsSpending, type Entry, type Snapshot } from './ledger';
 import { personal } from './spending';
 import { useTheme } from './theme';
 
@@ -14,7 +14,7 @@ export function TransactionSummary({ entry, data, edit, split, busy, children }:
   children?: ReactNode;
   entry: Entry; data: Snapshot; edit: () => void; split: () => void; busy: boolean;
 }) {
-  const { colors, styles } = useTheme();
+  const { colors, styles, money } = useTheme();
   const category = data.categories.find(item => item.id === entry.categoryId);
   const status = paymentStatus(entry);
   const label = entry.kind === 'obligation' ? 'Amount owed' : status !== 'Completed' ? 'Payment amount' :
@@ -31,7 +31,7 @@ export function TransactionSummary({ entry, data, edit, split, busy, children }:
       </View>
       <Text style={[styles.heading, local.center]}>{entry.personName || entry.merchant || entry.purpose || 'UPI payment'}</Text>
       <Text style={styles.small}>{label}</Text>
-      <Text style={styles.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(entry.amountPaise)}</Text>
+      <Text style={styles.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{money(entry.amountPaise)}</Text>
       <Text style={[styles.buttonText, { color: status === 'Completed' ? colors.accent : colors.warning }]}>{status}</Text>
       <Text style={[styles.small, local.center]}>{[fullDate.format(entry.time), paymentTime(entry)].filter(Boolean).join(' · ')}</Text>
       <Text style={[styles.small, local.center]}>{paymentType(entry, data.types)} · {category?.name ?? 'Uncategorized'}</Text>
@@ -41,11 +41,11 @@ export function TransactionSummary({ entry, data, edit, split, busy, children }:
     {entry.splitPaise > 0 && <View style={styles.panel}>
       <View style={styles.split}>
         <Text style={styles.rowTitle}>Your share</Text>
-        <Text style={[styles.balanceAmount, styles.accent]}>{formatMoney(personal(entry))}</Text>
+        <Text style={[styles.balanceAmount, styles.accent]}>{money(personal(entry))}</Text>
       </View>
       {entry.shares.map(share => <View key={share.name} style={styles.split}>
         <Text style={[styles.body, styles.grow]}>{share.name}</Text>
-        <Text style={styles.amount}>{formatMoney(share.paise)}</Text>
+        <Text style={styles.amount}>{money(share.paise)}</Text>
       </View>)}
     </View>}
     <View style={styles.split}>

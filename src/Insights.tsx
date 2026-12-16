@@ -5,6 +5,7 @@ import { dateKey, formatMoney, ledger, type Category, type Entry, type PersonBal
 import { keyOf, period, summarize, tagsOf } from './spending';
 import { SpendingBreakdown, Disclosure } from './SpendingBreakdown';
 import { Icon } from './icons';
+import { useTheme } from './theme';
 import type { InsightColors, InsightStyles } from './theme';
 
 interface Props {
@@ -26,10 +27,10 @@ function rangeLabel(month: string, days: number) {
   return (days > 1 ? '1–' : '') + dayLabel(month, days);
 }
 
-function difference(current: number, prior: number, baseline: string) {
+function difference(money: typeof formatMoney, current: number, prior: number, baseline: string) {
   const delta = current - prior;
   if (!delta) return 'Same spending as ' + baseline;
-  return formatMoney(Math.abs(delta)) + (delta > 0 ? ' more than ' : ' less than ') + baseline;
+  return money(Math.abs(delta)) + (delta > 0 ? ' more than ' : ' less than ') + baseline;
 }
 
 function PaceChart({ current, previous, day, selectDay, colors }: {
@@ -58,6 +59,7 @@ function PaceChart({ current, previous, day, selectDay, colors }: {
 }
 
 export default function Insights({ month, entries, categories, people, styles, colors, renderPayments, openPerson }: Props) {
+  const { money } = useTheme();
   const { days, previous, previousDays } = period(month, dateKey(Date.now()));
   const [history, setHistory] = useState<Entry[]>();
   const [failed, setFailed] = useState(false);
@@ -123,9 +125,9 @@ export default function Insights({ month, entries, categories, people, styles, c
     </ScrollView>}
     <View style={styles.panel}>
       <Text style={styles.body}>Your spending · {range}</Text>
-      <Text style={styles.spendingAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(current.total)}</Text>
+      <Text style={styles.spendingAmount} numberOfLines={1} adjustsFontSizeToFit>{money(current.total)}</Text>
       <Text style={[styles.body, compare && current.total < prior.total && styles.accent]}>
-        {compare ? difference(current.total, prior.total, baseline) : failed ? 'Comparison unavailable.' :
+        {compare ? difference(money, current.total, prior.total, baseline) : failed ? 'Comparison unavailable.' :
           history ? 'No recorded expenses for ' + baseline + '.' : 'Loading comparison…'}
       </Text>
       {failed && control('Retry comparison', () => setRetry(n => n + 1))}
@@ -137,7 +139,7 @@ export default function Insights({ month, entries, categories, people, styles, c
           </View>
           {compare && <View style={styles.iconLabel}>
             <View style={[local.dash, { borderColor: colors.muted }]} />
-            <Text style={styles.small}>{baseline} · {formatMoney(prior.total)}</Text>
+            <Text style={styles.small}>{baseline} · {money(prior.total)}</Text>
           </View>}
         </View>
         <PaceChart current={current.cumulative} previous={compare ? prior.cumulative : undefined}
@@ -158,10 +160,10 @@ export default function Insights({ month, entries, categories, people, styles, c
             {control('›', () => selectDay(selectedDay + 1), false, selectedDay >= chartDays, 'Next day')}
           </View>
           {selectedDay <= days && <>
-            {metric('Spent that day', formatMoney(current.cumulative[selectedDay - 1] - (current.cumulative[selectedDay - 2] ?? 0)))}
-            {metric('Through ' + dayLabel(month, selectedDay), formatMoney(current.cumulative[selectedDay - 1]))}
+            {metric('Spent that day', money(current.cumulative[selectedDay - 1] - (current.cumulative[selectedDay - 2] ?? 0)))}
+            {metric('Through ' + dayLabel(month, selectedDay), money(current.cumulative[selectedDay - 1]))}
           </>}
-          {compare && selectedDay <= previousDays && metric('Through ' + dayLabel(previous, selectedDay), formatMoney(prior.cumulative[selectedDay - 1]))}
+          {compare && selectedDay <= previousDays && metric('Through ' + dayLabel(previous, selectedDay), money(prior.cumulative[selectedDay - 1]))}
           {selectedDay <= days && (dayEntries.length > 0 ?
             control(showDay ? 'Hide payments' : 'View payments (' + dayEntries.length + ')', () => setShowDay(!showDay), showDay) :
             <Text style={styles.small}>No recorded expenses on this day.</Text>)}
@@ -174,38 +176,38 @@ export default function Insights({ month, entries, categories, people, styles, c
       baseline={baseline} renderPayments={renderPayments} />
 
     <Disclosure key={'shared-' + tag} title="Shared spending"
-      subtitle={current.paid ? 'Your share ' + formatMoney(current.paid - current.covered) + ' · ' + range :
+      subtitle={current.paid ? 'Your share ' + money(current.paid - current.covered) + ' · ' + range :
         current.received || current.repaid ? 'Repayments · ' + range : 'No shared bills · ' + range}>
-      {metric('You paid on shared bills', formatMoney(current.paid))}
-      {metric('Your share of those bills', formatMoney(current.paid - current.covered))}
-      {metric('You covered for friends', formatMoney(current.covered))}
-      {metric('Repayments received', formatMoney(current.received))}
-      {metric('Repayments you made', formatMoney(current.repaid))}
+      {metric('You paid on shared bills', money(current.paid))}
+      {metric('Your share of those bills', money(current.paid - current.covered))}
+      {metric('You covered for friends', money(current.covered))}
+      {metric('Repayments received', money(current.received))}
+      {metric('Repayments you made', money(current.repaid))}
       {!!tag && <Text style={styles.small}>Repayments appear here when the repayment entry has this tag.</Text>}
       {[...current.friends.entries()].sort((a,b) => b[1].covered - a[1].covered || a[1].name.localeCompare(b[1].name)).map(([key, friend]) => {
         const person = peopleByKey.get(key);
         return <Pressable key={key} accessibilityRole="button" disabled={!person} onPress={() => person && openPerson(person.name)} style={styles.optionRow}>
           <View style={styles.grow}><Text style={styles.rowTitle}>{friend.name}</Text>
-            <Text style={styles.small}>{[friend.covered && 'Covered ' + formatMoney(friend.covered), friend.received && 'Received back ' + formatMoney(friend.received), friend.repaid && 'Paid back ' + formatMoney(friend.repaid)].filter(Boolean).join(' · ')}</Text>
+            <Text style={styles.small}>{[friend.covered && 'Covered ' + money(friend.covered), friend.received && 'Received back ' + money(friend.received), friend.repaid && 'Paid back ' + money(friend.repaid)].filter(Boolean).join(' · ')}</Text>
           </View>{person && <Icon name="chevron-right" size={18} color={colors.accent} />}
         </Pressable>;
       })}
       <View style={styles.recentDivider} />
       <Text style={styles.rowTitle}>Outstanding today · All months and tags</Text>
-      {metric('To receive', formatMoney(people.reduce((sum, p) => sum + Math.max(0, p.receivable), 0)))}
-      {metric('To pay', formatMoney(people.reduce((sum, p) => sum + Math.max(0, p.payable), 0)))}
+      {metric('To receive', money(people.reduce((sum, p) => sum + Math.max(0, p.receivable), 0)))}
+      {metric('To pay', money(people.reduce((sum, p) => sum + Math.max(0, p.payable), 0)))}
       {!!activeBalances.length && control(balancesOpen ? 'Hide balances by person' : 'Balances by person', () => setBalancesOpen(!balancesOpen), balancesOpen)}
       {balancesOpen && activeBalances.map(p => <Pressable key={p.name} accessibilityRole="button" onPress={() => openPerson(p.name)} style={styles.optionRow}>
         <View style={styles.grow}><Text style={styles.rowTitle}>{p.name}</Text>
-          <Text style={styles.small}>{[p.receivable > 0 && 'To receive ' + formatMoney(p.receivable), p.payable > 0 && 'To pay ' + formatMoney(p.payable)].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.small}>{[p.receivable > 0 && 'To receive ' + money(p.receivable), p.payable > 0 && 'To pay ' + money(p.payable)].filter(Boolean).join(' · ')}</Text>
         </View><Icon name="chevron-right" size={18} color={colors.accent} />
       </Pressable>)}
     </Disclosure>
     <Disclosure key={'other-' + tag} title="Other activity" subtitle="Income, refunds, loans and debts">
-      {metric('Credits', formatMoney(current.credits))}
-      {metric('Refunds', formatMoney(current.refunds))}
-      {metric('Money lent, including shared bills', formatMoney(current.lent + current.covered))}
-      {metric('Money owed entries', formatMoney(current.owed))}
+      {metric('Credits', money(current.credits))}
+      {metric('Refunds', money(current.refunds))}
+      {metric('Money lent, including shared bills', money(current.lent + current.covered))}
+      {metric('Money owed entries', money(current.owed))}
     </Disclosure>
   </>;
 }

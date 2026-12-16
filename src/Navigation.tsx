@@ -13,7 +13,7 @@ const icons: Record<Exclude<Tab, 'Settings'>, IconName> = {
 export function TopBar({ tab, onSettings, onBack }: {
   tab: Tab; onSettings: () => void; onBack: () => void;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, hidden, togglePrivacy } = useTheme();
   return <View style={styles.header}>
     <View style={styles.brand}>
       {tab === 'Home' && <Image source={mark} style={styles.brandMark} accessible={false} />}
@@ -23,10 +23,16 @@ export function TopBar({ tab, onSettings, onBack }: {
         {tab === 'Home' ? 'Cosmos' : tab}
       </Text>
     </View>
-    {tab !== 'Settings' && <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={onSettings}
-      style={({ pressed }) => [styles.iconButton, pressed && styles.navActive]}>
-      <Icon name="cog-outline" size={24} color={colors.text} />
-    </Pressable>}
+    {tab !== 'Settings' && <View style={styles.iconLabel}>
+      <Pressable accessibilityRole="button" accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
+        style={styles.iconButton} onPress={togglePrivacy}>
+        <Icon name={hidden ? 'eye-off-outline' : 'eye-outline'} size={23} color={colors.text} />
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={onSettings}
+        style={({ pressed }) => [styles.iconButton, pressed && styles.navActive]}>
+        <Icon name="cog-outline" size={24} color={colors.text} />
+      </Pressable>
+    </View>}
   </View>;
 }
 

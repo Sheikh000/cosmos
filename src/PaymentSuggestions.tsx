@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { matchesFriend, ownsName } from './FriendPicker';
-import { formatMoney, type Entry, type FriendChange, type PersonBalance } from './ledger';
+import { type Entry, type FriendChange, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
@@ -27,7 +27,7 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
   review: (action: PaymentAction, name: string) => void;
   remember: (change: FriendChange) => void;
 }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, money } = useTheme();
   const [chosen, setChosen] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [query, setQuery] = useState('');
@@ -76,7 +76,7 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
       </View>
       {option('Change', () => setChoosing(true))}
     </View>
-    {canRepay && <Text style={styles.small}>{outgoing ? 'You owe ' : 'They owe you '}{formatMoney(outstanding)}</Text>}
+    {canRepay && <Text style={styles.small}>{outgoing ? 'You owe ' : 'They owe you '}{money(outstanding)}</Text>}
     <Text style={styles.small}>{actions.length ? 'Suggested · ' + labels[actions[0]] + '. Review before saving.' :
       'No outstanding balance covers this repayment.'}</Text>
     <View style={styles.wrap}>

@@ -28,7 +28,7 @@ export function reminderLabel(person: PersonBalance) {
 }
 
 export function FriendProfile({ person, manage }: { person: PersonBalance; manage: (change: FriendChange) => void }) {
-  const { styles, colors } = useTheme();
+  const { styles, colors, hidden } = useTheme();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(person.name);
   const [nickname, setNickname] = useState(person.nickname);
@@ -86,7 +86,7 @@ export function FriendProfile({ person, manage }: { person: PersonBalance; manag
     </View>
     {!!due && <Text style={[styles.buttonText, { color: colors.warning }]}>{due}</Text>}
     <View style={styles.wrap}>
-      {action('Share balance', share)}
+      {!hidden && action('Share balance', share)}
       {!!amount && action(due ? 'Change reminder' : 'Set reminder', setDate)}
       {!!person.reminder && action('Clear reminder', () => manage({ action: 'reminder', owner, reminder: '' }))}
       {!!due && action('Add to calendar', () => {

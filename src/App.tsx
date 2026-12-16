@@ -9,10 +9,11 @@ import BottomSheet, { BottomSheetBackdrop, BottomSheetScrollView } from '@gorhom
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  classifications, countsAsSpending, dateKey, formatMoney, ledger, monthLabel,
+  classifications, countsAsSpending, dateKey, ledger, monthLabel,
   type Category, type Classification, type Coverage, type CsvPreview, type Direction, type Entry, type EntryDetails, type Payment, type Scan, type Snapshot,
 } from './ledger';
-import { describePayment } from './accessibility';
+import { TransactionRow } from './TransactionRow';
+import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
 import { FriendPicker, ownsName } from './FriendPicker';
@@ -20,7 +21,7 @@ import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
 import { keyOf } from './spending';
 import { Activity } from './Activity';
-import { defaults, paymentType, type Filters } from './activityFilters';
+import { defaults, type Filters } from './activityFilters';
 import { PaymentSuggestions, type PaymentAction } from './PaymentSuggestions';
 import { TransactionSummary } from './TransactionSummary';
 import { QuickEntry } from './QuickEntry';
@@ -62,7 +63,16 @@ function leaveDraft(changed: boolean, leave: () => void) {
 
 export default function App() {
   const theme = useAppTheme();
-  const { night, colors, styles, reduceMotion, screenReader } = theme;
+  const { night, colors, styles, reduceMotion, screenReader, money: formatMoney, hidden } = theme;
+  const [adding, setAdding] = useState(false);
+  const [splitBill, setSplitBill] = useState(false);
+  function revealForEdit(action: () => void) {
+    if (!hidden) { action(); return; }
+    Alert.alert('Show amounts to continue?', 'This form displays payment amounts. You can hide them again with the eye icon.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Show amounts', onPress: () => { theme.togglePrivacy(); action(); } },
+    ]);
+  }
   const [tab, setTab] = useState<Tab>('Home');
   const previousTab = useRef<Tab>('Home');
   useEffect(() => {
@@ -213,13 +223,14 @@ export default function App() {
     leaveDraft(!!changed, next);
   }
 
-  function openManual(classification: 'expense' | 'lent' | 'owed' = 'expense', name = '') {
+  function openManual(classification: Classification = 'expense', name = '', shared = false) {
+    setSplitBill(shared);
     initialDraft.current = { name, date: dateKey(Date.now()), type: classification };
     setExtraFields(false);
     setParticipants([]);
     setEqualSplit(true);
     setAmount('');
-    setDirection('debit');
+    setDirection(classification === 'income' ? 'credit' : 'debit');
     setMerchant(name);
     setDate(dateKey(Date.now()));
     setDetails({ ...emptyDetails, classification });
@@ -522,33 +533,9 @@ export default function App() {
     const recent = tab === 'Home';
     const today = dateKey(Date.now());
     const shortDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
-    return items.map((entry, i) => {
-      const category = findCategory(entry.categoryId);
-      const share = entry.splitPaise;
-      const meta = [
-        recent ? (dateKey(entry.time) === today ? 'Today' : shortDate.format(entry.time)) : dateKey(entry.time),
-        category?.name, recent && category && entry.kind === 'payment' && entry.classification === 'expense' && !entry.customTypeId ? null : paymentType(entry, customTypes),
-        entry.review ? 'Needs review' : entry.reversed ? 'Reversed' : entry.status !== 'posted' ? entry.status : null,
-      ].filter(Boolean).join(' · ');
-      return (
-        <View key={entry.id}>
-          <View style={recent ? (i > 0 && styles.recentDivider) : styles.entry}>
-          <Pressable accessibilityLabel={describePayment(entry, meta)} accessibilityHint="Open transaction details"
-            onPress={() => openSummary(entry)} style={({ pressed }) => [styles.entryMain, pressed && styles.pressed]} accessibilityRole="button">
-            <View style={[styles.categoryBadge, { backgroundColor: category ? category.color + '28' : colors.soft }]}>
-              <Icon name={category ? categoryIcon(category.icon) : typeIcons[entry.classification]} size={21} color={colors.accent} />
-            </View>
-            <View style={styles.grow}>
-              <Text style={styles.rowTitle}>{entry.personName || entry.merchant || entry.purpose || 'UPI payment'}</Text>
-              <Text style={styles.small}>{meta}</Text>
-              {share > 0 && <Text style={styles.small}>Your share {formatMoney(entry.amountPaise - share)} · {entry.shares.length === 1 ? entry.shares[0].name : entry.shares.length + ' friends'}</Text>}
-            </View>
-            <Text style={[styles.amount, entry.direction === 'credit' && styles.accent]}>{entry.kind === 'obligation' ? '' : entry.direction === 'credit' ? '+' : '−'}{formatMoney(entry.amountPaise)}</Text>
-          </Pressable>
-          </View>
-        </View>
-      );
-    });
+    return items.map((entry, i) => <TransactionRow key={entry.id} item={entry} category={findCategory(entry.categoryId)}
+      when={recent ? (dateKey(entry.time) === today ? 'Today' : shortDate.format(entry.time)) : dateKey(entry.time)}
+      types={customTypes} first={!recent || i === 0} last={!recent || i === items.length - 1} onOpen={openSummary} />);
   }
 
   function emptyState(icon: IconName, title: string, hint: string) {
@@ -570,6 +557,7 @@ export default function App() {
       Alert.alert('This expense is shared', 'Remove the split before changing its type.');
       return;
     }
+    if (classification !== 'expense') setSplitBill(false);
     setAddingType(false);
     setDetails({ ...details, classification, customTypeId, remember: false });
     if (classification !== 'transfer') setDirection(classification === 'income' ? 'credit' : 'debit');
@@ -705,8 +693,9 @@ export default function App() {
       Keyboard.dismiss();
       setSheet('split');
     };
+    const primary = origin === 'manual' && splitBill && !splitting;
     return <>
-      {button(splitting ? 'Edit split' : 'Split with friends', open, false, busy, 'account-multiple-outline')}
+      {button(splitting ? 'Edit split' : 'Split with friends', open, primary, busy || (primary && !amount.trim()), 'account-multiple-outline')}
       {splitting && (validSplit && Number.isSafeInteger(myShare) && myShare > 0 ?
         <Text style={styles.small}>Your expense {formatMoney(myShare)} · To receive {formatMoney(billPaise - myShare)}</Text> :
         <Text style={styles.error}>Check the total and each person’s share before saving.</Text>)}
@@ -796,10 +785,10 @@ export default function App() {
   function sheetBody(): ReactNode {
     if (sheet === 'split') return splitEditor();
     if (sheet === 'summary' && currentEntry) return (
-      <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => edit(currentEntry)}
-        split={() => edit(currentEntry, 'split')}>
+      <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => revealForEdit(() => edit(currentEntry))}
+        split={() => revealForEdit(() => edit(currentEntry, 'split'))}>
         <PaymentSuggestions key={currentEntry.id} entry={currentEntry} people={people} busy={busy}
-          review={(action, name) => reviewPayment(currentEntry, action, name)}
+          review={(action, name) => revealForEdit(() => reviewPayment(currentEntry, action, name))}
           remember={change => { void run(async () => {
             await ledger.manageFriend(change);
             await refresh();
@@ -849,8 +838,9 @@ export default function App() {
               </View>
             </>}
           </>} />
+        {splitBill && !splitting && <Text style={styles.small}>Enter the full bill, then choose who shared it.</Text>}
+        {details.classification === 'expense' && (!splitBill || splitting) && splitButton('manual')}
         {dateField()}
-        {details.classification === 'expense' && splitButton('manual')}
         {detailFields(Boolean(merchant.trim()) && details.classification !== 'owed')}
         {button('Paste payment message', () => confirmDiscard(openPaste), false, busy, 'clipboard-text-outline')}
       </>
@@ -915,7 +905,7 @@ export default function App() {
             link: 'Account linked.', unlink: 'Account unlinked.', merge: 'Friends merged. Unlink in Linked accounts to undo.',
           }[change.action]);
         }); }} record={openManual} open={openSummary}
-        repay={flow => openRepayment(undefined, person.name, flow)} />
+        repay={flow => revealForEdit(() => openRepayment(undefined, person.name, flow))} />
     );
     if (sheet === 'repayment') {
       const matching = people.filter(item => {
@@ -1088,7 +1078,7 @@ export default function App() {
       }
       if (!onlyOwed) options.push({ key: 'new', label: 'Create custom type', icon: 'plus', selected: false, pick: openTypeEditor });
     }
-    return <BottomSheet index={0} snapPoints={['60%']} enableDynamicSizing={false} enablePanDownToClose
+    return <BottomSheet index={0} snapPoints={['55%', '90%']} animateOnMount={!reduceMotion && !screenReader} enableDynamicSizing={false} enablePanDownToClose
       onClose={() => setPicker(null)} backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.muted }}
       backdropComponent={props => <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} />}>
@@ -1096,7 +1086,7 @@ export default function App() {
         <View style={styles.split}><Text accessibilityRole="header" style={styles.heading}>{picker === 'category' ? 'Category' : 'Transaction type'}</Text>
           {button('', () => setPicker(null), false, false, 'close', 'Close choices')}</View>
         {options.map(option => <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: option.selected }}
-          style={[styles.optionRow, option.selected && { backgroundColor: colors.soft }]}
+          style={[styles.optionRow, { minHeight: 56 }, option.selected && { backgroundColor: colors.soft }]}
           onPress={() => { setPicker(null); option.pick(); }}>
           <Icon name={option.icon} size={21} color={colors.accent} /><Text style={[styles.rowTitle, styles.grow]}>{option.label}</Text>
           {option.selected && <Icon name="check" size={22} color={colors.accent} />}
@@ -1111,7 +1101,7 @@ export default function App() {
     summary: 'Transaction details',
     split: reviewSplit ? 'Review shares' : 'Choose people',
     friend: 'Add friend',
-    manual: initialDraft.current.type === 'expense' ? 'Add transaction' : classifications[initialDraft.current.type],
+    manual: splitBill ? 'Split bill' : initialDraft.current.type === 'expense' ? 'Add transaction' : classifications[initialDraft.current.type],
     paste: 'Paste payment message',
     details: 'Edit transaction',
     person: personName,
@@ -1141,7 +1131,7 @@ export default function App() {
           {tab === 'Insights' && <MonthPicker month={month} onChange={setMonth} />}
           {loadedMonth !== month && tab !== 'Settings' && tab !== 'Friends' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
           {tab === 'Home' && (
-            <Home key={month} month={month} entries={entries} receive={lentBalance} pay={owedBalance}
+            <Home key={month} month={month} entries={entries} people={people} receive={lentBalance} pay={owedBalance}
               reviews={reviewCount} onMonth={setMonth} onPeople={() => setTab('Friends')} onInsights={() => setTab('Insights')}
               onActivity={type => { setActivityFilters({ ...defaults, type }); setTab('Activity'); }}>
               {entries.length ? <View style={styles.recentList}>{rows(entries.slice(0, 5))}</View> :
@@ -1184,9 +1174,21 @@ export default function App() {
         </ScrollView>
         )}
         </Transition>
-        <Navigation tab={tab} onSelect={setTab} onAdd={() => openManual()} onHeight={setNavHeight} />
+        <Navigation tab={tab} onSelect={setTab} onAdd={() => setAdding(true)} onHeight={setNavHeight} />
+        {adding && <AddMenu people={people} close={() => setAdding(false)}
+          choose={action => {
+            setAdding(false);
+            if (action === 'paste') openPaste();
+            else if (action === 'split') openManual('expense', '', true);
+            else openManual(action);
+          }}
+          repay={friend => revealForEdit(() => {
+            setAdding(false);
+            setPersonName(friend.name);
+            openRepayment(undefined, friend.name, friend.receivable ? 'credit' : 'debit');
+          })} />}
         <Toast animationConfig={{ type: 'timing', duration: reduceMotion ? 0 : 180 }} config={{ ledger: ({ text1, props }) => <View style={[styles.notice, styles.split]}>
-          <Text accessibilityLiveRegion={screenReader ? 'none' : 'polite'} style={[styles.rowTitle, styles.grow]}>{text1}</Text>
+          <Text accessibilityLiveRegion={screenReader ? 'none' : 'polite'} style={[styles.rowTitle, styles.grow]}>{hidden && text1?.includes('₹') ? 'Changes saved.' : text1}</Text>
           {props.undo && button('Undo', () => { void run(async () => {
             await ledger.undo(props.undo);
             showNotice('Change undone.');
@@ -1206,10 +1208,10 @@ export default function App() {
                 onScroll={event => { formOffset.current = event.nativeEvent.contentOffset.y; }}
                 scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
                 contentContainerStyle={styles.sheetContent}>
-                {sheetBody()}
+                <Transition key={sheetTitle}><View style={{ gap: 16 }}>{sheetBody()}</View></Transition>
               </ScrollView>
               {sheet === 'manual' && !addingType && <View style={styles.formActions}>
-                {button(details.classification === 'owed' ? 'Save amount owed' : details.classification === 'lent' ? 'Save amount lent' :
+                {splitBill && !splitting ? splitButton('manual') : button(details.classification === 'owed' ? 'Save amount owed' : details.classification === 'lent' ? 'Save amount lent' :
                   details.classification === 'expense' ? 'Save expense' : details.classification === 'income' ? 'Save income' : 'Save transaction',
                   () => { void run(saveManual); }, true, busy || addingType || !merchant.trim() || !amount.trim(), 'check')}
               </View>}
