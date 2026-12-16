@@ -1,4 +1,4 @@
-import { countsAsSpending, dateKey, moveMonth, type Entry } from './ledger';
+import { countsAsSpending, dateKey, moveMonth, type Entry, type PersonBalance } from './ledger';
 
 export function period(month: string, today: string) {
   const lastDay = (key: string) => Number(new Date(Date.parse(moveMonth(key, 1) + '-01T00:00:00Z') - 1).getUTCDate());
@@ -12,15 +12,22 @@ export const personal = (entry: Entry) => entry.amountPaise - entry.splitPaise;
 export const keyOf = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 export const tagsOf = (entry: Entry) => entry.tags.split(',').map(tag => tag.trim()).filter(Boolean);
 
-export function summarize(entries: Entry[], month: string, days: number, tag: string) {
+export function summarize(entries: Entry[], month: string, days: number, tag: string, people: PersonBalance[] = []) {
   const daily = Array<number>(days).fill(0);
   const categories = new Map<number, { sum: number; payments: Entry[] }>();
   const paymentsByDay = new Map<number, Entry[]>();
   const friends = new Map<string, { name: string; covered: number; received: number; repaid: number }>();
   let paid = 0, covered = 0, received = 0, repaid = 0, credits = 0, refunds = 0, lent = 0, owed = 0;
   let count = 0;
-  function friend(name: string) {
-    const key = keyOf(name);
+  const owners = new Map<string, PersonBalance>();
+  for (const person of people) {
+    owners.set(person.id, person);
+    for (const alias of person.aliases) owners.set(alias.id, person);
+  }
+  function friend(id: string, label: string) {
+    const owner = owners.get(id);
+    const key = owner?.id ?? id;
+    const name = owner?.name ?? label;
     const row = friends.get(key) ?? { name, covered: 0, received: 0, repaid: 0 };
     friends.set(key, row);
     return row;
@@ -45,17 +52,17 @@ export function summarize(entries: Entry[], month: string, days: number, tag: st
       if (entry.splitPaise > 0) {
         paid += entry.amountPaise;
         covered += entry.splitPaise;
-        for (const share of entry.shares) friend(share.name).covered += share.paise;
+        for (const share of entry.shares) friend(share.friendId, share.name).covered += share.paise;
       }
     }
     if (entry.kind === 'repayment') {
       const name = entry.personName ?? entry.merchant;
       if (entry.direction === 'credit') {
         received += entry.amountPaise;
-        if (name) friend(name).received += entry.amountPaise;
+        if (name && entry.personId) friend(entry.personId, name).received += entry.amountPaise;
       } else {
         repaid += entry.amountPaise;
-        if (name) friend(name).repaid += entry.amountPaise;
+        if (name && entry.personId) friend(entry.personId, name).repaid += entry.amountPaise;
       }
     }
     if (entry.kind === 'refund') refunds += entry.amountPaise;

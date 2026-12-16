@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { matchesFriend, namesOf, ownsName } from './FriendPicker';
+import { hasFullName, matchesFriend, namesOf, ownsName, selectedId } from './FriendPicker';
 import { Icon } from './icons';
 import type { PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
-export interface Participant { name: string; amount: string }
+export interface Participant { friendId?: string; name: string; amount: string }
 
 export function ChoosePeople({ people, participants, onChange, onFocus }: {
   people: PersonBalance[]; participants: Participant[]; onChange: (list: Participant[]) => void; onFocus: () => void;
@@ -20,9 +20,10 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
   }));
   const choices = people.filter(item => !selected.has(keyOf(item.name)) && !item.archived && matchesFriend(item, name));
   const existing = people.find(item => ownsName(item, name));
+  const ambiguous = !existing && people.some(item => hasFullName(item, name));
   function add(value: string) {
     if (!value || selected.has(keyOf(value))) return;
-    onChange([...participants, { name: value, amount: '' }]);
+    onChange([...participants, { friendId: selectedId(people, value), name: value, amount: '' }]);
     setQuery('');
     Keyboard.dismiss();
   }
@@ -41,10 +42,11 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
     </View>
     <TextInput accessibilityLabel="Search or add a friend" placeholder="Search or add a friend" maxLength={100}
       style={styles.input} placeholderTextColor={colors.muted} value={query} onChangeText={setQuery}
-      onFocus={onFocus} onSubmitEditing={() => !existing?.archived && add(existing?.name ?? name)} />
+      onFocus={onFocus} onSubmitEditing={() => !ambiguous && !existing?.archived && add(existing?.name ?? name)} />
     {existing?.archived && <Text style={styles.small}>Restore this friend before adding them.</Text>}
     {!!name && selected.has(keyOf(name)) && <Text style={styles.small}>Already included</Text>}
-    {!!name && !existing && !selected.has(keyOf(name)) &&
+    {ambiguous && <Text style={styles.small}>Choose a profile below.</Text>}
+    {!!name && !ambiguous && !existing && !selected.has(keyOf(name)) &&
       <Pressable accessibilityRole="button" style={styles.button} onPress={() => add(name)}>
         <Icon name="plus" size={20} color={colors.accent} />
         <Text style={[styles.rowTitle, styles.accent]}>Create and include {name}</Text>

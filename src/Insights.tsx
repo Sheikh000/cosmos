@@ -16,7 +16,7 @@ interface Props {
   styles: InsightStyles;
   colors: InsightColors;
   renderPayments: (entries: Entry[]) => ReactNode;
-  openPerson: (name: string) => void;
+  openPerson: (id: string) => void;
 }
 
 const shortDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -85,12 +85,12 @@ export default function Insights({ month, entries, categories, people, styles, c
     }
     return [...names].sort((a, b) => a[1].localeCompare(b[1]));
   }, [entries, history]);
-  const current = useMemo(() => summarize(entries, month, days, tag), [entries, month, days, tag]);
+  const current = useMemo(() => summarize(entries, month, days, tag, people), [entries, month, days, tag, people]);
   const prior = useMemo(() => summarize(history ?? [], previous, previousDays, tag), [history, previous, previousDays, tag]);
   const compare = prior.count > 0;
   const baseline = rangeLabel(previous, previousDays);
   const range = rangeLabel(month, days);
-  const peopleByKey = new Map(people.map(p => [keyOf(p.name), p]));
+  const peopleByKey = new Map(people.map(p => [p.id, p]));
   const activeBalances = people.filter(p => p.receivable > 0 || p.payable > 0);
   const chartDays = Math.max(days, compare ? previousDays : 0);
   const selectedDay = Math.min(day, chartDays);
@@ -186,7 +186,7 @@ export default function Insights({ month, entries, categories, people, styles, c
       {!!tag && <Text style={styles.small}>Repayments appear here when the repayment entry has this tag.</Text>}
       {[...current.friends.entries()].sort((a,b) => b[1].covered - a[1].covered || a[1].name.localeCompare(b[1].name)).map(([key, friend]) => {
         const person = peopleByKey.get(key);
-        return <Pressable key={key} accessibilityRole="button" disabled={!person} onPress={() => person && openPerson(person.name)} style={styles.optionRow}>
+        return <Pressable key={key} accessibilityRole="button" disabled={!person} onPress={() => person && openPerson(person.id)} style={styles.optionRow}>
           <View style={styles.grow}><Text style={styles.rowTitle}>{friend.name}</Text>
             <Text style={styles.small}>{[friend.covered && 'Covered ' + money(friend.covered), friend.received && 'Received back ' + money(friend.received), friend.repaid && 'Paid back ' + money(friend.repaid)].filter(Boolean).join(' · ')}</Text>
           </View>{person && <Icon name="chevron-right" size={18} color={colors.accent} />}
@@ -197,7 +197,7 @@ export default function Insights({ month, entries, categories, people, styles, c
       {metric('To receive', money(people.reduce((sum, p) => sum + Math.max(0, p.receivable), 0)))}
       {metric('To pay', money(people.reduce((sum, p) => sum + Math.max(0, p.payable), 0)))}
       {!!activeBalances.length && control(balancesOpen ? 'Hide balances by person' : 'Balances by person', () => setBalancesOpen(!balancesOpen), balancesOpen)}
-      {balancesOpen && activeBalances.map(p => <Pressable key={p.name} accessibilityRole="button" onPress={() => openPerson(p.name)} style={styles.optionRow}>
+      {balancesOpen && activeBalances.map(p => <Pressable key={p.name} accessibilityRole="button" onPress={() => openPerson(p.id)} style={styles.optionRow}>
         <View style={styles.grow}><Text style={styles.rowTitle}>{p.name}</Text>
           <Text style={styles.small}>{[p.receivable > 0 && 'To receive ' + money(p.receivable), p.payable > 0 && 'To pay ' + money(p.payable)].filter(Boolean).join(' · ')}</Text>
         </View><Icon name="chevron-right" size={18} color={colors.accent} />

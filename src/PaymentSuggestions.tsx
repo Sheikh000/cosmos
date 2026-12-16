@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
-import { matchesFriend, ownsName } from './FriendPicker';
+import { hasFullName, matchesFriend, ownsName } from './FriendPicker';
 import { type Entry, type FriendChange, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
@@ -15,6 +15,7 @@ function matchPayment(entry: Entry, people: PersonBalance[]) {
   if (byId) return { person: byId, reason: 'Linked UPI ID' };
   const merchant = entry.merchant;
   if (!merchant) return;
+  if (people.filter(person => hasFullName(person, merchant)).length > 1) return;
   const byName = people.find(person => ownsName(person, merchant));
   if (byName) return { person: byName, reason: 'Matching payment name' };
   const previous = people.filter(person => person.entries.some(row =>

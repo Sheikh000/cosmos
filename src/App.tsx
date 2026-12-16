@@ -16,7 +16,7 @@ import { TransactionRow } from './TransactionRow';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
-import { FriendPicker, ownsName } from './FriendPicker';
+import { FriendPicker, hasFullName, ownsId, selectedId } from './FriendPicker';
 import { People, PersonDetails } from './People';
 import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
 import { keyOf } from './spending';
@@ -95,15 +95,16 @@ export default function App() {
   const [error, setError] = useState('');
   const [navHeight, setNavHeight] = useState(70);
   const [picker, setPicker] = useState<'type' | 'category' | null>(null);
+  const [friendNickname, setFriendNickname] = useState('');
   const [friendName, setFriendName] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [equalSplit, setEqualSplit] = useState(true);
   const splitStart = useRef<{ origin: 'manual' | 'details' | 'summary'; participants: typeof participants; equal: boolean } | null>(null);
   const [reviewSplit, setReviewSplit] = useState(false);
   const splitting = participants.length > 0;
-  const [personName, setPersonName] = useState('');
-  const repaymentStart = useRef({ amount: '', date: '', name: '', notes: '' });
-  const [repaymentName, setRepaymentName] = useState('');
+  const [personId, setPersonId] = useState('');
+  const repaymentStart = useRef({ amount: '', date: '', friendId: '', notes: '' });
+  const [repaymentId, setRepaymentId] = useState('');
   const [repaymentEntry, setRepaymentEntry] = useState<Entry>();
   const [repaymentNotes, setRepaymentNotes] = useState('');
   const [paste, setPaste] = useState('');
@@ -307,7 +308,7 @@ export default function App() {
     if (!values) return;
     const shares = validatedShares();
     if (!shares) return;
-    await ledger.saveManual({ ...values, merchant, direction, details, shares });
+    await ledger.saveManual({ ...values, merchant, friendId: selectedId(people, merchant), direction, details, shares });
     setMonth(values.date.slice(0, 7));
     closeSheet();
     showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : details.classification === 'owed' ? 'Amount owed recorded.' : 'Transaction added.');
@@ -352,19 +353,22 @@ export default function App() {
   async function applyCsv(preview: CsvPreview) {
     const result = await ledger.importCsv(preview.token);
     closeSheet();
-    showNotice(`${result.added} ${result.added === 1 ? 'entry' : 'entries'} imported. ${result.duplicates} ${result.duplicates === 1 ? 'duplicate' : 'duplicates'} skipped.`);
+    showNotice(`${result.added} ${result.added === 1 ? 'entry' : 'entries'} imported. ${result.profiles} friend records and ${result.matches} UPI matches added. ${result.duplicates} ${result.duplicates === 1 ? 'duplicate' : 'duplicates'} skipped.`);
     await refresh();
   }
 
   function openRepayment(entry?: Entry, name = '', flow: Direction = 'credit') {
+    const friend = entry?.kind === 'repayment'
+      ? people.find(item => ownsId(item, entry.personId))
+      : people.find(item => item.name === name);
     const initial = {
-      name: entry?.kind === 'repayment' ? people.find(item => ownsName(item, entry.personName ?? entry.merchant ?? ''))?.name ?? entry.personName ?? entry.merchant ?? '' : name,
-      amount: entry ? String(entry.amountPaise / 100) : String((people.find(item => item.name === name)?.[flow === 'credit' ? 'receivable' : 'payable'] ?? 0) / 100),
+      friendId: friend?.id ?? '',
+      amount: entry ? String(entry.amountPaise / 100) : String((friend?.[flow === 'credit' ? 'receivable' : 'payable'] ?? 0) / 100),
       date: dateKey(entry?.time ?? Date.now()), notes: entry?.notes ?? '',
     };
     repaymentStart.current = initial;
     setRepaymentEntry(entry);
-    setRepaymentName(initial.name);
+    setRepaymentId(initial.friendId);
     setDirection(entry?.direction ?? flow);
     setAmount(initial.amount);
     setDate(initial.date);
@@ -378,7 +382,7 @@ export default function App() {
       return;
     }
     setExtraFields(Boolean(entry.purpose || entry.tags || entry.notes));
-    const saved = entry.shares.map(share => ({ name: share.name, amount: String(share.paise / 100) }));
+    const saved = entry.shares.map(share => ({ friendId: share.friendId, name: share.name, amount: String(share.paise / 100) }));
     setParticipants(saved);
     setEqualSplit(!saved.length);
     setSelectedEntry(entry);
@@ -405,7 +409,7 @@ export default function App() {
       openRepayment(entry, name);
     } else if (action === 'split') {
       edit(entry, 'split');
-      setParticipants([{ name, amount: '' }]);
+      setParticipants([{ friendId: selectedId(people, name), name, amount: '' }]);
       setEqualSplit(true);
     } else {
       edit(entry);
@@ -419,7 +423,7 @@ export default function App() {
     if (!values) return;
     const shares = validatedShares();
     if (!shares) return;
-    const token = await ledger.editEntry(entry.id, { ...values, merchant, friendName: assignedFriend, direction, details, shares });
+    const token = await ledger.editEntry(entry.id, { ...values, merchant, friendName: assignedFriend, friendId: selectedId(people, assignedFriend), direction, details, shares });
     closeSheet();
     showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : 'Transaction updated.', token);
     await refresh();
@@ -428,8 +432,10 @@ export default function App() {
   async function saveRepayment() {
     const values = validateAmountAndDate();
     if (!values) return;
+    if (!selectedPerson) return;
     const token = await ledger.saveRepayment({
-      ...values, entryId: repaymentEntry?.id ?? null, name: repaymentName, direction, notes: repaymentNotes,
+      friendId: selectedPerson.id,
+      ...values, entryId: repaymentEntry?.id ?? null, direction, notes: repaymentNotes,
     });
     closeSheet();
     showNotice(repaymentEntry?.kind === 'repayment' ? 'Repayment updated.' : 'Repayment recorded.', token);
@@ -453,12 +459,12 @@ export default function App() {
   const people = data.people ?? [];
   const lentBalance = people.reduce((total, item) => total + Math.max(0, item.receivable), 0);
   const owedBalance = people.reduce((total, item) => total + Math.max(0, item.payable), 0);
-  const person = people.find(item => keyOf(item.name) === keyOf(personName));
-  const selectedPerson = sheet === 'repayment' && repaymentName
-    ? people.find(item => keyOf(item.name) === keyOf(repaymentName)) : undefined;
+  const person = people.find(item => item.id === personId);
+  const selectedPerson = sheet === 'repayment' && repaymentId
+    ? people.find(item => item.id === repaymentId) : undefined;
   const linkedPayment = repaymentEntry && repaymentEntry.kind !== 'repayment';
   const appliedBefore = repaymentEntry?.kind === 'repayment' &&
-    keyOf(repaymentStart.current.name) === keyOf(repaymentName) ? repaymentEntry.amountPaise : 0;
+    repaymentStart.current.friendId === repaymentId ? repaymentEntry.amountPaise : 0;
   const available = selectedPerson
     ? Math.max(appliedBefore, (direction === 'credit' ? selectedPerson.receivable - selectedPerson.payable :
       selectedPerson.payable - selectedPerson.receivable) + appliedBefore) : 0;
@@ -500,7 +506,7 @@ export default function App() {
     };
     return <FriendPicker people={people} value={editing ? assignedFriend : merchant} select={select} create={name => {
       void run(async () => {
-        select(await ledger.addFriend(name));
+        select(await ledger.addFriend(name, '', false));
         await refresh();
       });
     }} />;
@@ -652,7 +658,7 @@ export default function App() {
   const perPerson = Math.floor(billPaise / (participants.length + 1));
   const remainder = billPaise % (participants.length + 1);
   const shares = participants.map((p, index) => ({
-    name: p.name.trim(),
+    friendId: p.friendId ?? selectedId(people, p.name), name: p.name.trim(),
     amount: equalSplit ? String((perPerson + (index + 1 < remainder ? 1 : 0)) / 100) : p.amount,
   }));
   const myShare = billPaise - shares.reduce((sum, share) => sum + Math.round(Number(share.amount) * 100), 0);
@@ -727,7 +733,7 @@ export default function App() {
       leaveDraft(!!typeName.trim() || typeBase !== 'owed', () => { Keyboard.dismiss(); setAddingType(false); });
       return;
     }
-    if (sheet === 'friend') { leaveDraft(!!friendName.trim(), closeSheet); return; }
+    if (sheet === 'friend') { leaveDraft(!!friendName.trim() || !!friendNickname.trim(), closeSheet); return; }
     if (sheet === 'manual' || sheet === 'paste') {
       confirmDiscard(() => {
         if (sheet === 'manual' && initialDraft.current.name && person) { Keyboard.dismiss(); setSheet('person'); }
@@ -743,7 +749,7 @@ export default function App() {
         else if (person) setSheet('person');
         else closeSheet();
       };
-      leaveDraft(amount !== initial.amount || date !== initial.date || repaymentName !== initial.name ||
+      leaveDraft(amount !== initial.amount || date !== initial.date || repaymentId !== initial.friendId ||
         repaymentNotes !== initial.notes, leave);
       return;
     }
@@ -795,15 +801,33 @@ export default function App() {
           }); }} />
       </TransactionSummary>
     );
-    if (sheet === 'friend') return <>
-      {field('Friend’s name', friendName, setFriendName)}
-      {button('Save friend', () => { void run(async () => {
-        await ledger.addFriend(friendName);
-        closeSheet();
-        showNotice('Friend saved.');
-        await refresh();
-      }); }, true, busy || !friendName.trim(), 'account-plus-outline')}
-    </>;
+    if (sheet === 'friend') {
+      const matches = people.filter(item => hasFullName(item, friendName));
+      const similar = people.filter(item => {
+        const compact = (value: string) => keyOf(value).replace(/[\s._-]+/g, '');
+        return compact(friendName).length > 1 && !matches.includes(item) &&
+          [item.fullName, item.nickname, ...item.aliases.map(alias => alias.fullName)].some(value => compact(value) === compact(friendName));
+      });
+      const separate = matches.length > 0;
+      return <>
+        {field('Friend’s name', friendName, setFriendName)}
+        {field('Nickname (optional)', friendNickname, setFriendNickname)}
+        {!!(matches.length || similar.length) && <View style={styles.panel}>
+          <Text style={styles.rowTitle}>Possible duplicates</Text>
+          <Text style={styles.small}>Open an existing profile or save a separate friend with a different balance.</Text>
+          {[...matches, ...similar].map(item => chip(item.name + (item.archived ? ' · Archived' : ''), false, () => {
+            setPersonId(item.id);
+            setSheet('person');
+          }, item.id))}
+        </View>}
+        {button(separate ? 'Create separate friend' : 'Save friend', () => { void run(async () => {
+          const saved = await ledger.addFriend(friendName, friendNickname, separate);
+          closeSheet();
+          showNotice(saved + ' saved.');
+          await refresh();
+        }); }, true, busy || !friendName.trim(), 'account-plus-outline')}
+      </>;
+    }
     if ((sheet === 'manual' || sheet === 'details') && addingType) return customTypeEditor(true);
     if (sheet === 'manual' && (initialDraft.current.type === 'lent' || initialDraft.current.type === 'owed')) {
       const lending = details.classification === 'lent';
@@ -919,7 +943,7 @@ export default function App() {
             {!repaymentEntry && selectedPerson ? <Text style={styles.heading}>{selectedPerson.name}</Text> :
               <View style={styles.wrap}>
                 {matching.map(item => chip(item.name, item === selectedPerson,
-                  () => setRepaymentName(item.name), item.name, 'account-outline'))}
+                  () => setRepaymentId(item.id), item.id, 'account-outline'))}
               </View>}
             {!matching.length && <Text style={styles.body}>No eligible balance for this payment.</Text>}
             {selectedPerson && <View style={styles.split}>
@@ -1032,11 +1056,13 @@ export default function App() {
           <Text style={styles.heroLabel}>New entries ready to import</Text>
         </View>
         <View style={styles.panel}>
+          <Text style={styles.body}>{csv.profiles} new friend or account records · {csv.matches} new UPI matches</Text>
+          {csv.ambiguous > 0 && <Text style={styles.error}>{csv.ambiguous} rows will be skipped because a friend is missing or ambiguous.</Text>}
           <Text style={styles.body}>{csv.duplicates} {csv.duplicates === 1 ? 'duplicate' : 'duplicates'} will be skipped.</Text>
           {csv.invalid > 0 && <Text style={styles.body}>{csv.invalid} {csv.invalid === 1 ? 'row could' : 'rows could'} not be read and will be skipped.</Text>}
           {csv.inferred > 0 && <Text style={styles.body}>Some custom types in this older CSV will use the expense or income treatment.</Text>}
         </View>
-        {button('Import entries', () => { void run(() => applyCsv(csv)); }, true, busy || csv.added === 0, 'database-import-outline')}
+        {button('Import CSV', () => { void run(() => applyCsv(csv)); }, true, busy || csv.added + csv.profiles + csv.matches === 0, 'database-import-outline')}
       </>
     );
     if (sheet === 'scan' && scan) return (
@@ -1104,7 +1130,7 @@ export default function App() {
     manual: splitBill ? 'Split bill' : initialDraft.current.type === 'expense' ? 'Add transaction' : classifications[initialDraft.current.type],
     paste: 'Paste payment message',
     details: 'Edit transaction',
-    person: personName,
+    person: person?.name ?? 'Friend',
     repayment: linkedPayment ? 'Link repayment' : repaymentEntry ? 'Edit repayment' : 'Record repayment',
     categories: categoryDraft ? (categoryDraft.id ? 'Edit category' : 'Add category') : 'Categories',
     types: 'Custom transaction types',
@@ -1140,12 +1166,12 @@ export default function App() {
           )}
           {tab === 'Friends' && (
             <People people={people} receive={lentBalance} pay={owedBalance} record={openManual}
-              open={name => { setPersonName(name); setSheet('person'); }}
-              add={() => { setFriendName(''); setSheet('friend'); }} />
+              open={id => { setPersonId(id); setSheet('person'); }}
+              add={() => { setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />
           )}
           {tab === 'Insights' && <Insights key={month} month={month} entries={entries} categories={data.categories}
             people={people} styles={styles} colors={colors} renderPayments={rows}
-            openPerson={name => { setPersonName(name); setSheet('person'); }} />}
+            openPerson={id => { setPersonId(id); setSheet('person'); }} />}
           </>}
           {tab === 'Settings' && (
             <Settings data={data} coverage={coverage} busy={busy} month={month} onMonth={setMonth}
@@ -1184,7 +1210,7 @@ export default function App() {
           }}
           repay={friend => revealForEdit(() => {
             setAdding(false);
-            setPersonName(friend.name);
+            setPersonId(friend.id);
             openRepayment(undefined, friend.name, friend.receivable ? 'credit' : 'debit');
           })} />}
         <Toast animationConfig={{ type: 'timing', duration: reduceMotion ? 0 : 180 }} config={{ ledger: ({ text1, props }) => <View style={[styles.notice, styles.split]}>

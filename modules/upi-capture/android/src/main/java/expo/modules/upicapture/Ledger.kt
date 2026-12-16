@@ -12,9 +12,10 @@ internal class Ledger(context: Context) {
   private val dao = db.ledger()
 
   private fun mapped(entries: List<Entry>): List<Map<String, Any?>> {
+    val directory = FriendDirectory(dao.friends())
     val upi = dao.upiIds().toSet()
     return entries.map { entry ->
-      entry.asMap() + mapOf("upi" to (entry.id in upi), "paymentKey" to entry.paymentKey())
+      directory.display(entry).asMap() + mapOf("upi" to (entry.id in upi), "paymentKey" to entry.paymentKey())
     }
   }
 
@@ -28,26 +29,21 @@ internal class Ledger(context: Context) {
 
   private fun profiles(): List<Map<String, Any>> {
     val entries = dao.balanceEntries()
-    // Older loans and CSV imports can have history without a saved friend.
-    val known = dao.friends().mapTo(mutableSetOf()) { it.key }
-    for (entry in entries) for (name in entry.effects().keys) {
-      if (known.add(personKey(name))) dao.insertFriend(Friend(personKey(name), name))
-    }
     val directory = FriendDirectory(dao.friends())
     val groups = directory.friends.groupBy(directory::root)
     val matches = dao.paymentMatches().groupBy { it.friendId }
-    val balances = summarizePeople(entries, directory::resolve).associateBy { personKey(it.name) }
-    return groups.keys.sortedBy { it.key }.map { friend ->
-      val profile = balances[friend.key] ?: PersonBalance(friend.name, Balance(), emptyList())
+    val balances = directory.balances(entries)
+    return groups.keys.sortedBy { personKey(directory.label(it)) }.map { friend ->
+      val profile = balances[friend.friendId] ?: PersonBalance(directory.label(friend), Balance(), emptyList())
       val settled = profile.balance.toReceive == profile.balance.toPay
       if (settled && friend.reminder != null) dao.updateFriend(friend.copy(reminder = null))
       val aliases = groups.getValue(friend).filter { it != friend }.map {
-        mapOf("name" to it.name, "id" to it.friendId, "direct" to (it.parentId == friend.friendId))
+        mapOf("name" to directory.label(it), "fullName" to it.name, "id" to it.friendId, "direct" to (it.parentId == friend.friendId))
       }
       val identifiers = groups.getValue(friend).flatMap { account ->
         matches[account.friendId].orEmpty().map { it.identifier }
       }
-      profile.asMap() + mapOf("id" to friend.friendId, "aliases" to aliases,
+      profile.asMap() + mapOf("fullName" to friend.name, "id" to friend.friendId, "aliases" to aliases,
         "nickname" to friend.nickname.orEmpty(), "archived" to friend.archived,
         "reminder" to (if (settled) "" else friend.reminder.orEmpty()), "paymentKeys" to identifiers)
     }
@@ -62,13 +58,7 @@ internal class Ledger(context: Context) {
         val renamed = friendRecord(change.name)
         val nickname = UpiParser.normalize(change.nickname)
         require(nickname.length <= 50) { "Use a shorter nickname." }
-        if (owner.key != renamed.key) {
-          require(directory.friends.none { it.key == renamed.key }) { "This name is already used by a friend or linked account." }
-          // Keep historical transaction names resolvable without rewriting the ledger.
-          dao.renameFriend(owner.key, renamed.key, renamed.name)
-          dao.insertFriend(Friend(owner.key, owner.name, parentId = owner.friendId))
-        }
-        dao.updateFriend(owner.copy(key = renamed.key, name = renamed.name, nickname = nickname.ifBlank { null }))
+        dao.updateFriend(owner.copy(name = renamed.name, nickname = nickname.ifBlank { null }))
       }
       "archive" -> dao.updateFriend(owner.copy(archived = true))
       "restore" -> dao.updateFriend(owner.copy(archived = false))
@@ -92,7 +82,7 @@ internal class Ledger(context: Context) {
       }
       "link" -> {
         val account = friendRecord(change.name)
-        require(dao.insertFriend(account.copy(parentId = owner.friendId)) != -1L) {
+        require(directory.named(account.name) == null && dao.insertFriend(account.copy(parentId = owner.friendId)) != -1L) {
           "This name is already in use. Merge the existing friend instead."
         }
       }
@@ -113,22 +103,22 @@ internal class Ledger(context: Context) {
   private fun moveEntries(ids: List<Long>, owner: Friend, target: Friend, directory: FriendDirectory) {
     require(ids.isNotEmpty())
     val entries = dao.balanceEntries()
-    val before = summarizePeople(entries, directory::resolve).associate { personKey(it.name) to it.balance }
+    val before = directory.balances(entries).mapValues { it.value.balance }
     for (id in ids.distinct()) {
       val entry = activeEntry(id)
-      require(owner.key in entry.groupedEffects(directory::key)) { "This transaction has changed." }
-      val moved = if (entry.splitPaise == 0L) entry.copy(personName = target.name) else {
+      require(owner.friendId in directory.effects(entry)) { "This transaction has changed." }
+      val moved = if (entry.splitPaise == 0L) entry.copy(personName = target.name, personId = target.friendId) else {
         val shares = entry.shares()
-        require(shares.none { directory.key(it.name) == target.key }) { "The destination already shares this bill." }
-        val (moving, remaining) = shares.partition { directory.key(it.name) == owner.key }
-        val updated = remaining + Share(target.name, moving.sumOf { it.paise })
-        entry.copy(splitFriend = updated.singleOrNull()?.name,
+        require(shares.none { directory.rootId(requireNotNull(it.friendId)) == target.friendId }) { "The destination already shares this bill." }
+        val (moving, remaining) = shares.partition { directory.rootId(requireNotNull(it.friendId)) == owner.friendId }
+        val updated = remaining + Share(target.name, moving.sumOf { it.paise }, target.friendId)
+        entry.copy(shareIds = updated.joinToString(",") { requireNotNull(it.friendId) }, splitFriend = updated.singleOrNull()?.name,
           groupShares = if (updated.size > 1) encodeShares(updated) else null)
       }
       dao.update(moved.copy(revision = entry.revision + 1))
     }
-    val after = summarizePeople(dao.balanceEntries(), directory::resolve).associate { personKey(it.name) to it.balance }
-    for (key in listOf(owner.key, target.key)) {
+    val after = directory.balances(dao.balanceEntries()).mapValues { it.value.balance }
+    for (key in listOf(owner.friendId, target.friendId)) {
       val old = before[key] ?: Balance()
       val next = after[key] ?: Balance()
       require(next.toReceive >= minOf(0L, old.toReceive) && next.toPay >= minOf(0L, old.toPay)) {
@@ -199,16 +189,27 @@ internal class Ledger(context: Context) {
     inserted
   }
 
-  fun addFriend(name: String) = transaction {
+  fun addFriend(name: String, nickname: String, separate: Boolean) = transaction {
     val friend = friendRecord(name)
-    dao.insertFriend(friend)
-    FriendDirectory(dao.friends()).resolve(friend.name)
+    val existing = dao.friends().filter { personKey(it.name) == personKey(friend.name) }
+    require(separate || existing.isEmpty()) { "This friend already exists. Choose the existing profile or create a separate one." }
+    val note = UpiParser.normalize(nickname)
+    require(note.length <= 50)
+    require(dao.insertFriend(friend.copy(nickname = note.ifBlank { null })) != -1L)
+    val directory = FriendDirectory(dao.friends())
+    directory.label(directory.account(friend.friendId))
   }
 
   private fun friendRecord(raw: String): Friend {
     val name = UpiParser.normalize(raw)
     require(name.isNotBlank() && name.length <= 100) { "Enter a friend’s name (up to 100 characters)." }
-    return Friend(personKey(name), name)
+    return Friend(java.util.UUID.randomUUID().toString(), name)
+  }
+
+  private fun assignedFriend(id: String?, name: String): Friend {
+    val directory = FriendDirectory(dao.friends())
+    if (id != null) return directory.account(id)
+    return directory.named(name) ?: friendRecord(name).also { require(dao.insertFriend(it) != -1L) }
   }
 
   fun editEntry(id: Long, draft: ManualEntry): LedgerUndo = transaction {
@@ -217,31 +218,31 @@ internal class Ledger(context: Context) {
     val type = resolveType(draft.details)
     val merchant = draft.merchant.trim().take(100)
     val assigned = if (type in setOf("lent", "owed")) {
-      friendRecord(draft.friendName ?: entry.personName ?: merchant).name
+      assignedFriend(draft.friendId, draft.friendName ?: entry.personName ?: merchant)
     } else null
     require(draft.direction in setOf("credit", "debit"))
     val changes = applyCorrections(entry, draft.amount, draft.date, merchant)
     val directionOverride = if (entry.kind == "payment") draft.direction.takeUnless { it == entry.direction } else null
     val edited = withShares(withDetails(changes, draft.details, type).copy(
-      personName = assigned, editedDirection = directionOverride, revision = entry.revision + 1,
+      personId = assigned?.friendId, personName = assigned?.name, editedDirection = directionOverride, revision = entry.revision + 1,
     ), draft)
     applyEntryChange(entry, edited)
     LedgerUndo(id, edited.revision, entry, rememberCategory(edited, draft.details))
   }
 
   private fun withShares(entry: Entry, draft: ManualEntry): Entry {
-    if (entry.classification in setOf("lent", "owed")) {
-      entry.balanceName()?.let { dao.insertFriend(friendRecord(it)) }
+    val requested = draft.shares.map {
+      val friend = assignedFriend(it.friendId, it.name)
+      Share(friend.name, requireAmount(it.amount), friend.friendId)
     }
-    val requested = draft.shares.map { Share(friendRecord(it.name).name, requireAmount(it.amount)) }
+    val ids = requested.takeIf { it.isNotEmpty() }?.joinToString(",") { requireNotNull(it.friendId) }
     val encoded = encodeShares(requested)
-    val shares = decodeShares(encoded, entry.visibleAmount)
+    val shares = decodeShares(encoded, entry.visibleAmount, ids)
     if (shares.isNotEmpty()) {
       require(entry.kind == "payment" && entry.classification == "expense" && entry.visibleDirection == "debit" &&
         (entry.splitPaise > 0 || (entry.status == "posted" && !entry.reversed && !entry.review))) { "Choose a completed expense to split." }
-      shares.forEach { dao.insertFriend(friendRecord(it.name)) }
     }
-    return entry.copy(splitFriend = shares.singleOrNull()?.name, splitPaise = shares.sumOf { it.paise },
+    return entry.copy(shareIds = ids, splitFriend = shares.singleOrNull()?.name, splitPaise = shares.sumOf { it.paise },
       groupShares = encoded.takeIf { shares.size > 1 })
   }
 
@@ -263,6 +264,7 @@ internal class Ledger(context: Context) {
       editedAmount = previous.editedAmount, editedTime = previous.editedTime,
       editedDirection = previous.editedDirection,
       editedMerchant = previous.editedMerchant, personName = previous.personName,
+      personId = previous.personId, shareIds = previous.shareIds,
       groupShares = previous.groupShares, splitFriend = previous.splitFriend, splitPaise = previous.splitPaise, repayment = previous.repayment, deleted = previous.deleted,
     )
     applyEntryChange(current, restored.copy(revision = current.revision + 1))
@@ -278,9 +280,9 @@ internal class Ledger(context: Context) {
   }
 
   fun saveRepayment(draft: RepaymentDraft): LedgerUndo = transaction {
-    val name = UpiParser.normalize(draft.name).take(100)
     val directory = FriendDirectory(dao.friends())
-    val person = summarizePeople(dao.balanceEntries(), directory::resolve).firstOrNull { personKey(it.name) == directory.key(name) }
+    val id = directory.rootId(requireNotNull(draft.friendId) { "Choose a friend." })
+    val person = directory.balances(dao.balanceEntries())[id]
     requireNotNull(person) { "Choose someone with a loan or debt recorded in Friends." }
     val current = draft.entryId?.let(::activeEntry)
     require(current == null || (current.kind == "payment" && current.status == "posted" && !current.reversed && !current.review)) {
@@ -289,7 +291,7 @@ internal class Ledger(context: Context) {
     require(current == null || current.splitPaise == 0L) { "Remove the split before recording a repayment." }
     val direction = current?.visibleDirection ?: draft.direction
     require(direction in setOf("debit", "credit"))
-    val previous = current?.groupedEffects(directory::key)?.get(directory.key(name)) ?: Balance()
+    val previous = current?.let(directory::effects)?.get(id) ?: Balance()
     val outstanding = person.balance - previous
     val net = outstanding.toReceive - outstanding.toPay
     val available = if (direction == "credit") net else -net
@@ -302,14 +304,15 @@ internal class Ledger(context: Context) {
         amountPaise = requireAmount(draft.amount), direction = direction, status = "posted",
         kind = "payment", time = dateTime(draft.date), timeBasis = "date", merchant = person.name,
         merchantKey = null, bank = null, account = null, reference = null,
-        classification = classification, personName = person.name, repayment = true, notes = notes,
+        classification = classification, personId = id, personName = directory.account(id).name, repayment = true, notes = notes,
       )
       checkBalanceChange(null, entry)
       LedgerUndo(dao.insert(entry), entry.revision, null)
     } else {
+      val assigned = current.personId?.takeIf { current.repayment && directory.rootId(it) == id } ?: id
       val edited = applyCorrections(current, draft.amount, draft.date).copy(
         classification = classification, customTypeId = null,
-        personName = current.personName?.takeIf { current.repayment && directory.key(it) == directory.key(name) } ?: person.name,
+        personId = assigned, personName = directory.account(assigned).name,
         repayment = true, notes = notes, revision = current.revision + 1,
       )
       applyEntryChange(current, edited)
@@ -322,7 +325,7 @@ internal class Ledger(context: Context) {
     require(entry.repayment)
     val restored = entry.copy(
       classification = if (entry.visibleDirection == "credit") "income" else "expense",
-      personName = null, repayment = false, revision = entry.revision + 1,
+      personId = null, personName = null, repayment = false, revision = entry.revision + 1,
     )
     applyEntryChange(entry, restored)
     LedgerUndo(id, restored.revision, entry)
@@ -349,10 +352,10 @@ internal class Ledger(context: Context) {
 
   private fun checkBalanceChange(before: Entry?, after: Entry) {
     val directory = FriendDirectory(dao.friends())
-    val old = before?.groupedEffects(directory::key).orEmpty()
-    val new = after.groupedEffects(directory::key)
+    val old = before?.let(directory::effects).orEmpty()
+    val new = directory.effects(after)
     if (old.isEmpty() && new.isEmpty()) return
-    val people = summarizePeople(dao.balanceEntries(), directory::resolve).associateBy { personKey(it.name) }
+    val people = directory.balances(dao.balanceEntries())
     for (key in old.keys + new.keys) {
       val total = people[key]?.balance ?: Balance()
       val revised = total - (old[key] ?: Balance()) + (new[key] ?: Balance())
@@ -371,13 +374,21 @@ internal class Ledger(context: Context) {
 
   fun mergeCsv(input: CsvInput, apply: Boolean): CsvPreview = transaction {
     if (apply) seedCategories()
-    CsvMerge(dao, apply).merge(input.rows)
+    CsvMerge(dao, apply).merge(input)
   }
 
   fun writeCsv(writer: Writer): Int {
-    val (entries, categories, types) = transaction { Triple(dao.exportEntries(), dao.categories(), dao.types()) }
-    CsvLedger.write(writer, entries, categories, types)
-    return entries.size
+    val export = transaction {
+      val entries = dao.exportEntries()
+      val categories = dao.categories()
+      val types = dao.types()
+      val friends = dao.friends()
+      val matches = dao.paymentMatches()
+      val upi = dao.upiIds().toSet()
+      Pair(entries.size, { CsvLedger.write(writer, entries, categories, types, friends, matches, upi) })
+    }
+    export.second()
+    return export.first
   }
 
   fun saveManual(draft: ManualEntry): Long = transaction {
@@ -392,7 +403,9 @@ internal class Ledger(context: Context) {
       "expense", "owed", "lent" -> "debit"
       else -> draft.direction
     }
+    val friend = if (type == "lent" || type == "owed") assignedFriend(draft.friendId, name) else null
     val entry = Entry(
+      personId = friend?.friendId, personName = friend?.name,
       amountPaise = amount, direction = direction, status = "posted",
       kind = if (type == "owed") "obligation" else "payment", time = time, timeBasis = "date",
       merchant = name, merchantKey = nameKey(name),

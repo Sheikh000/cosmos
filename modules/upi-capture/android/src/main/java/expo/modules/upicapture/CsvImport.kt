@@ -13,9 +13,11 @@ internal data class CsvRow(
   val category: Category?,
   val typeName: String?,
   val inferredType: Boolean,
+  val upi: Boolean = false,
 )
 
-internal data class CsvInput(val rows: List<CsvRow>, val invalid: Int) {
+internal data class CsvInput(val rows: List<CsvRow>, val invalid: Int,
+  val friends: List<Friend> = emptyList(), val matches: List<PaymentMatch> = emptyList()) {
   val inferred: Int get() = rows.count { it.inferredType }
 }
 
@@ -37,12 +39,36 @@ internal object CsvImport {
       "Choose a Cosmos CSV with Date, Amount INR, and Direction columns."
     }
     val accepted = mutableListOf<CsvRow>()
+    val friends = mutableMapOf<String, Friend>()
+    val matches = mutableMapOf<String, PaymentMatch>()
     var invalid = 0
     records.drop(1).forEach { cells ->
-      val parsed = if (cells.size == columns.size) parse(columns.zip(cells).toMap()) else null
+      val fields = columns.zip(cells).toMap()
+      fun field(key: String) = CsvLedger.decode(fields[key].orEmpty(), true).trim()
+      val kind = field("kind")
+      if (kind == "friend" || kind == "match") {
+        val id = field("friend id")
+        require(cells.size == columns.size && idPattern.matches(id)) { "Invalid friend record in CSV." }
+        if (kind == "friend") {
+          val name = UpiParser.normalize(field("name"))
+          val parent = field("parent id").ifBlank { null }
+          val nickname = UpiParser.normalize(field("nickname")).ifBlank { null }
+          val reminder = field("reminder").ifBlank { null }
+          require(name.length in 1..100 && nickname.orEmpty().length <= 50 && (parent == null || idPattern.matches(parent)))
+          require(reminder == null || runCatching { LocalDate.parse(reminder) }.isSuccess)
+          val friend = Friend("csv:$id", name, id, parent, nickname, field("archived").toBoolean(), reminder)
+          require(friends.getOrPut(id) { friend } == friend) { "Conflicting friend records in CSV." }
+        } else {
+          val key = field("payment key")
+          require(key.length in 1..512)
+          require(matches.getOrPut(key) { PaymentMatch(key, id) }.friendId == id) { "Conflicting UPI matches in CSV." }
+        }
+        return@forEach
+      }
+      val parsed = if (cells.size == columns.size) parse(fields) else null
       if (parsed == null) invalid++ else accepted += parsed
     }
-    return CsvInput(accepted, invalid)
+    return CsvInput(accepted, invalid, friends.values.toList(), matches.values.toList())
   }
 
   private fun parse(columns: Map<String, String>): CsvRow? {
@@ -80,13 +106,18 @@ internal object CsvImport {
       else -> explicit.ifEmpty { recognizedType ?: if (direction == "credit") "income" else "expense" }
     }
 
+    val personId = label("friend id").ifBlank { null }
+    val shareIds = label("share ids").ifBlank { null }
+    if (personId != null && (!idPattern.matches(personId) || base !in setOf("lent", "owed"))) return null
+    if (shareIds != null && !shareIds.split(',').all(idPattern::matches)) return null
     val friend = text("split friend", 100)
     val shareText = label("friend share inr")
     val share = if (shareText.isEmpty()) 0L else shareText.takeIf(amountPattern::matches)?.let(UpiParser::parsePaise) ?: return null
     if ((friend != null) != (share > 0) || share >= amount) return null
     val group = try {
-      decodeShares(get("group shares inr"), amount)
+      decodeShares(get("group shares inr"), amount, shareIds)
     } catch (_: IllegalArgumentException) { return null }
+    if (shareIds != null && shareIds.split(',').size != (if (friend != null) 1 else group.size)) return null
     if (group.isNotEmpty() && friend != null) return null
     if ((friend != null || group.isNotEmpty()) && (base != "expense" || kind != "payment" || direction != "debit")) return null
     val merchant = text("name", 100)
@@ -105,7 +136,8 @@ internal object CsvImport {
         status = if (status == "reversed" || status == "needs review") "posted" else status,
         kind = if (kind == "repayment") "payment" else kind, time = time,
         timeBasis = if (timeText.isEmpty()) "date" else if (label("time basis") == "received") "received" else "payment",
-        merchant = merchant, merchantKey = null, bank = text("bank", 60), account = text("account suffix", 12),
+        personId = personId, shareIds = shareIds,
+        merchant = merchant, merchantKey = text("payment key", 512), bank = text("bank", 60), account = text("account suffix", 12),
         reference = text("reference", 64), classification = base, personName = person ?: merchant.takeIf { kind == "repayment" },
         purpose = get("purpose").take(120), tags = get("tags").take(400), notes = get("notes").take(2000),
         review = status == "needs review", reversed = status == "reversed", repayment = kind == "repayment",
@@ -113,7 +145,7 @@ internal object CsvImport {
         groupShares = encodeShares(group).takeIf { group.size > 1 },
         portableId = id.ifEmpty { UUID.randomUUID().toString() },
       ),
-      hasPortableId = id.isNotEmpty(),
+      hasPortableId = id.isNotEmpty(), upi = label("upi") == "true",
       category = category,
       typeName = typeName.takeUnless { recognizedType != null },
       inferredType = explicit.isEmpty() && recognizedType == null && typeName != null && kind == "payment",

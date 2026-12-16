@@ -9,13 +9,24 @@ internal object CsvLedger {
     "Date", "Time", "Amount INR", "Direction", "Kind", "Status", "Type", "Name", "Person",
     "Category", "Purpose", "Tags", "Notes", "Bank", "Account suffix", "Reference",
     "Entry ID", "Classification", "Category color", "Category icon", "Time basis", "Split friend", "Friend share INR", "Group shares INR",
+    "Friend ID", "Share IDs", "Parent ID", "Nickname", "Archived", "Reminder", "Payment key", "UPI",
   )
 
-  fun write(writer: Writer, entries: List<Entry>, categories: List<Category>, types: List<TransactionType>) {
+  fun write(writer: Writer, entries: List<Entry>, categories: List<Category>, types: List<TransactionType>,
+    friends: List<Friend> = emptyList(), matches: List<PaymentMatch> = emptyList(), upi: Set<Long> = emptySet()) {
     val categoryById = categories.associateBy { it.id }
     val typeNames = types.associate { it.id to it.name }
     writer.write("\uFEFF")
     writer.write(headers.joinToString(",") + "\r\n")
+    fun metadata(values: Map<String, String?>) {
+      writer.write(headers.joinToString(",") { cell(values[it].orEmpty()) } + "\r\n")
+    }
+    for (friend in friends) metadata(mapOf(
+      "Kind" to "friend", "Name" to friend.name, "Friend ID" to friend.friendId,
+      "Parent ID" to friend.parentId, "Nickname" to friend.nickname, "Archived" to friend.archived.toString(),
+      "Reminder" to friend.reminder,
+    ))
+    for (match in matches) metadata(mapOf("Kind" to "match", "Payment key" to match.identifier, "Friend ID" to match.friendId))
     for (entry in entries) {
       val at = Instant.ofEpochMilli(entry.visibleTime).atZone(reportZone)
       val status = when {
@@ -32,7 +43,8 @@ internal object CsvLedger {
         entry.purpose, entry.tags, entry.notes, entry.bank, entry.account, entry.reference,
         entry.portableId, entry.classification, category?.color, category?.icon, entry.visibleTimeBasis,
         entry.splitFriend, entry.splitPaise.takeIf { entry.splitFriend != null }?.let { BigDecimal.valueOf(it, 2).toPlainString() },
-        entry.groupShares,
+        entry.groupShares, entry.personId, entry.shareIds, null, null, null, null,
+        entry.merchantKey.takeIf { entry.id in upi }, if (entry.id in upi) "true" else null,
       )
       writer.write(values.joinToString(",") { cell(it.orEmpty()) })
       writer.write("\r\n")

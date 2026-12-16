@@ -149,12 +149,12 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSc
     </>)}
     {group('Your data', <>
       {row('file-export-outline', 'Export transactions', 'CSV', <>
-        <Text style={styles.body}>Export transaction history from all months. Friends without transactions, payment formats and payee rules stay on this phone.</Text>
+        <Text style={styles.body}>Export all transactions, friends, linked accounts, reminders and saved UPI matches. Payment formats and category rules stay on this phone.</Text>
         <Text style={styles.small}>The file contains financial details. Choose a private location.</Text>
         {action('Save CSV', onExport)}
       </>)}
       {row('file-import-outline', 'Import transactions', 'CSV', <>
-        <Text style={styles.body}>Select a Cosmos CSV to preview new entries, duplicates and unreadable rows. Existing transactions stay in place.</Text>
+        <Text style={styles.body}>Preview entries, profiles, UPI matches and skipped rows. Existing profiles and transactions stay in place.</Text>
         {action('Choose CSV', onImport)}
       </>)}
     </>)}

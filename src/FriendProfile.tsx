@@ -30,12 +30,12 @@ export function reminderLabel(person: PersonBalance) {
 export function FriendProfile({ person, manage }: { person: PersonBalance; manage: (change: FriendChange) => void }) {
   const { styles, colors, hidden } = useTheme();
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(person.name);
+  const [name, setName] = useState(person.fullName);
   const [nickname, setNickname] = useState(person.nickname);
   const owner = person.id;
   const amount = person.receivable || person.payable;
   const due = reminderLabel(person);
-  const message = 'Hi ' + (person.nickname || person.name) + '! ' +
+  const message = 'Hi ' + (person.nickname || person.fullName) + '! ' +
     (amount ? (person.receivable ? 'You owe me ' : 'I owe you ') + formatMoney(amount) + '.' : 'We’re settled up.') +
     (due ? ' Repayment date ' + person.reminder + '.' : '');
   function share() {
@@ -66,11 +66,11 @@ export function FriendProfile({ person, manage }: { person: PersonBalance; manag
   if (editing) return <View style={styles.panel}>
     <Text style={styles.rowTitle}>Friend’s name</Text>
     <TextInput accessibilityLabel="Friend’s name" style={styles.input} value={name} maxLength={100} onChangeText={setName} />
-    <Text style={styles.small}>Renaming keeps the previous name as a linked account.</Text>
+    <Text style={styles.small}>Renaming keeps this profile’s history. A nickname helps distinguish friends with the same name.</Text>
     <Text style={styles.rowTitle}>Nickname</Text>
     <TextInput accessibilityLabel="Nickname" style={styles.input} value={nickname} maxLength={50} onChangeText={setNickname} />
     <View style={styles.wrap}>
-      {action('Cancel', () => { setEditing(false); setName(person.name); setNickname(person.nickname); })}
+      {action('Cancel', () => { setEditing(false); setName(person.fullName); setNickname(person.nickname); })}
       {action('Save profile', () => manage({ action: 'profile', owner, name, nickname }))}
       {action(person.archived ? 'Restore friend' : 'Archive friend', () =>
         Alert.alert(person.archived ? 'Restore friend?' : 'Archive friend?',
@@ -81,7 +81,7 @@ export function FriendProfile({ person, manage }: { person: PersonBalance; manag
   return <>
     <View style={styles.split}>
       <Avatar person={person} />
-      <Text style={[styles.rowTitle, styles.grow]}>{person.nickname || person.name}{person.archived ? ' · Archived' : ''}</Text>
+      <Text style={[styles.rowTitle, styles.grow]}>{person.nickname || person.fullName}{person.archived ? ' · Archived' : ''}</Text>
       {action('Edit profile', () => setEditing(true))}
     </View>
     {!!due && <Text style={[styles.buttonText, { color: colors.warning }]}>{due}</Text>}

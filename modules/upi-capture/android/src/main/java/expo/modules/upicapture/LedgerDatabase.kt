@@ -40,6 +40,8 @@ internal data class Entry(
   val editedTime: Long? = null,
   val editedMerchant: String? = null,
   val personName: String? = null,
+  val personId: String? = null,
+  val shareIds: String? = null,
   @ColumnInfo(defaultValue = "0") val repayment: Boolean = false,
   @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
   @ColumnInfo(defaultValue = "0") val revision: Long = 0,
@@ -59,7 +61,8 @@ internal data class Entry(
     "id" to id, "amountPaise" to visibleAmount, "direction" to visibleDirection,
     "status" to status, "kind" to visibleKind, "time" to visibleTime, "timeBasis" to visibleTimeBasis,
     "merchant" to visibleMerchant, "bank" to bank, "account" to account, "reference" to reference,
-    "personName" to personName, "shares" to shares().map { mapOf("name" to it.name, "paise" to it.paise) }, "splitPaise" to splitPaise,
+    "personName" to personName, "personId" to personId,
+    "shares" to shares().map { mapOf("name" to it.name, "paise" to it.paise, "friendId" to it.friendId) }, "splitPaise" to splitPaise,
     "classification" to classification, "customTypeId" to customTypeId, "categoryId" to categoryId, "purpose" to purpose,
     "notes" to notes, "tags" to tags, "review" to review, "reversed" to reversed,
   )
@@ -97,7 +100,7 @@ internal data class Pattern(
   val enabled: Boolean = true,
 )
 
-@Entity(tableName = "friends")
+@Entity(tableName = "friends", indices = [Index(value = ["friendId"], unique = true)])
 internal data class Friend(@PrimaryKey val key: String, val name: String,
   @ColumnInfo(defaultValue = "''") val friendId: String = java.util.UUID.randomUUID().toString(),
   val parentId: String? = null,
@@ -146,8 +149,6 @@ internal interface LedgerDao {
   @Query("SELECT * FROM payment_matches") fun paymentMatches(): List<PaymentMatch>
   @Insert(onConflict = OnConflictStrategy.REPLACE) fun rememberMatch(match: PaymentMatch)
   @Query("DELETE FROM payment_matches WHERE identifier = :identifier") fun forgetMatch(identifier: String)
-  @Query("UPDATE friends SET `key` = :newKey, name = :name WHERE `key` = :oldKey")
-  fun renameFriend(oldKey: String, newKey: String, name: String)
   @Update fun updateFriend(friend: Friend)
   @Query("SELECT DISTINCT entryId FROM source_events WHERE `key` LIKE 'sms:%' OR `key` LIKE 'paste:%'")
   fun upiIds(): List<Long>
@@ -194,7 +195,7 @@ internal interface LedgerDao {
 
 @Database(
   entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class],
-  version = 8,
+  version = 9,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
@@ -272,12 +273,57 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo9 = object : Migration(8, 9) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN personId TEXT")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN shareIds TEXT")
+        db.execSQL("CREATE UNIQUE INDEX index_friends_friendId ON friends(friendId)")
+        val ids = mutableMapOf<String, String>()
+        db.query("SELECT `key`, friendId FROM friends").use { rows ->
+          while (rows.moveToNext()) ids[rows.getString(0)] = rows.getString(1)
+        }
+        fun identify(name: String): String = ids.getOrPut(personKey(name)) {
+          val id = java.util.UUID.randomUUID().toString()
+          db.execSQL("INSERT INTO friends (`key`, name, friendId) VALUES (?, ?, ?)", arrayOf(personKey(name), name, id))
+          id
+        }
+        val expected = mutableMapOf<Long, Pair<String?, String?>>()
+        // Include inactive rows so a later reversal or restore cannot reassign a payment.
+        db.query("""SELECT id, coalesce(personName, editedMerchant, merchant), splitFriend, groupShares,
+          coalesce(editedAmount, amountPaise) FROM transactions
+          WHERE splitPaise > 0 OR repayment = 1 OR classification IN ('lent','owed')""").use { rows ->
+          while (rows.moveToNext()) {
+            val shares = when {
+              !rows.isNull(3) -> decodeShares(rows.getString(3), rows.getLong(4)).map { identify(it.name) }
+              !rows.isNull(2) -> listOf(identify(rows.getString(2)))
+              else -> emptyList()
+            }
+            val person = if (shares.isEmpty()) rows.getString(1)?.takeIf { it.isNotBlank() }?.let(::identify) else null
+            val shareIds = shares.takeIf { it.isNotEmpty() }?.joinToString(",")
+            expected[rows.getLong(0)] = person to shareIds
+          }
+        }
+        for ((id, assignment) in expected) {
+          db.execSQL("UPDATE transactions SET personId = ?, shareIds = ? WHERE id = ?",
+            arrayOf(assignment.first, assignment.second, id))
+        }
+        // Fail the upgrade transaction rather than accepting incomplete associations.
+        db.query("""SELECT id, personId, shareIds FROM transactions
+          WHERE splitPaise > 0 OR repayment = 1 OR classification IN ('lent','owed')""").use { rows ->
+          while (rows.moveToNext()) {
+            check(expected.remove(rows.getLong(0)) == (rows.getString(1) to rows.getString(2)))
+          }
+        }
+        check(expected.isEmpty())
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
       instance ?: Room.databaseBuilder(
         context.applicationContext, LedgerDatabase::class.java, "cosmos.db",
-      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8).build().also { instance = it }
+      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9).build().also { instance = it }
     }
   }
 }

@@ -14,11 +14,13 @@ class EntryDetails : Record {
 }
 
 class ShareDraft : Record {
+  @Field var friendId: String? = null
   @Field var name: String = ""
   @Field var amount: String = ""
 }
 
 class ManualEntry : Record {
+  @Field var friendId: String? = null
   @Field var shares: List<ShareDraft> = emptyList()
   @Field var amount: String = ""
   @Field var friendName: String? = null
@@ -29,8 +31,8 @@ class ManualEntry : Record {
 }
 
 class RepaymentDraft : Record {
+  @Field var friendId: String? = null
   @Field var entryId: Long? = null
-  @Field var name: String = ""
   @Field var amount: String = ""
   @Field var date: String = ""
   @Field var direction: String = "credit"

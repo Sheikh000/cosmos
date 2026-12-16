@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FriendManager } from './FriendManager';
 import { Avatar, FriendProfile, reminderLabel } from './FriendProfile';
-import { matchesFriend, ownsName } from './FriendPicker';
+import { matchesFriend, ownsId } from './FriendPicker';
 import { Icon } from './icons';
 import { type Direction, type FriendChange, type Entry, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
@@ -32,7 +32,7 @@ function balances(person: PersonBalance) {
 
 export function People({ people, receive, pay, open, add, record }: {
   people: PersonBalance[]; receive: number; pay: number;
-  open: (name: string) => void; add: () => void; record: RecordMoney;
+  open: (id: string) => void; add: () => void; record: RecordMoney;
 }) {
   const { styles, colors, money } = useTheme();
   const [query, setQuery] = useState('');
@@ -104,11 +104,11 @@ export function People({ people, receive, pay, open, add, record }: {
       <View style={styles.recentList}>
         {visible.map((person, index) => {
           const amounts = balances(person);
-          return <Pressable key={person.id} accessibilityRole="button" onPress={() => open(person.name)}
+          return <Pressable key={person.id} accessibilityRole="button" onPress={() => open(person.id)}
             style={({ pressed }) => [styles.entryMain, index > 0 && styles.recentDivider, pressed && styles.pressed]}>
             <Avatar person={person} />
             <View style={styles.grow}>
-              <Text style={styles.rowTitle}>{person.name}{person.nickname ? ' · ' + person.nickname : ''}</Text>
+              <Text style={styles.rowTitle}>{person.name}{person.nickname && person.name === person.fullName ? ' · ' + person.nickname : ''}</Text>
               {!!reminderLabel(person) && <Text style={[styles.small, { color: colors.warning }]}>{reminderLabel(person)}</Text>}
               {!!amounts.length && person.entries[0] && <Text numberOfLines={1} style={styles.small}>
                 {person.entries[0].purpose || (person.entries[0].kind === 'repayment' ? 'Repayment' : person.entries[0].splitPaise ? 'Shared bill' : 'Loan')} · {day.format(person.entries[0].time)}
@@ -141,7 +141,7 @@ function timeline(person: PersonBalance) {
   // Native history is newest first, including the transaction ID tie-breaker.
   let running = person.receivable - person.payable;
   return person.entries.map(entry => {
-    const share = entry.shares.reduce((sum, item) => sum + (ownsName(person, item.name) ? item.paise : 0), 0);
+    const share = entry.shares.reduce((sum, item) => sum + (ownsId(person, item.friendId) ? item.paise : 0), 0);
     const repayment = entry.kind === 'repayment';
     const type = share ? 'Expenses' : repayment ? 'Repayments' : 'Loans';
     const label = share ? entry.merchant || entry.purpose || 'Shared expense' :

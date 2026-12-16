@@ -19,7 +19,7 @@ export interface Payment {
 export interface Entry extends Payment {
   upi?: boolean;
   paymentKey?: string | null;
-  shares: { name: string; paise: number }[];
+  shares: { friendId: string; name: string; paise: number }[];
   splitPaise: number;
   id: number;
   classification: Classification;
@@ -31,6 +31,7 @@ export interface Entry extends Payment {
   review: boolean;
   reversed: boolean;
   personName: string | null;
+  personId: string | null;
 }
 
 export interface Category {
@@ -58,7 +59,8 @@ export interface EntryDetails {
 
 export interface ManualEntry {
   friendName?: string;
-  shares?: { name: string; amount: string }[];
+  friendId?: string;
+  shares?: { friendId?: string; name: string; amount: string }[];
   amount: string;
   direction: Direction;
   merchant: string;
@@ -78,11 +80,12 @@ export interface FriendChange {
 
 export interface PersonBalance {
   id: string;
+  fullName: string;
   nickname: string;
   archived: boolean;
   reminder: string;
   paymentKeys: string[];
-  aliases: { name: string; id: string; direct: boolean }[];
+  aliases: { fullName: string; name: string; id: string; direct: boolean }[];
   grossReceive: number;
   grossPay: number;
   name: string;
@@ -92,8 +95,8 @@ export interface PersonBalance {
 }
 
 export interface RepaymentDraft {
+  friendId: string;
   entryId: number | null;
-  name: string;
   amount: string;
   date: string;
   direction: Direction;
@@ -134,6 +137,9 @@ export interface CsvPreview {
   token: string;
   added: number;
   duplicates: number;
+  profiles: number;
+  matches: number;
+  ambiguous: number;
   invalid: number;
   inferred: number;
 }
@@ -156,7 +162,7 @@ interface LedgerModule {
   savePaste(text: string, amount: string, direction: Direction, merchant: string, date: string, status: Payment['status'], learn: boolean): Promise<number>;
   calendarReminder(date: string, title: string): Promise<void>;
   manageFriend(change: FriendChange): Promise<void>;
-  addFriend(name: string): Promise<string>;
+  addFriend(name: string, nickname: string, separate: boolean): Promise<string>;
   editEntry(id: number, draft: ManualEntry): Promise<string>;
   deleteEntry(id: number): Promise<string>;
   saveRepayment(draft: RepaymentDraft): Promise<string>;
@@ -164,7 +170,7 @@ interface LedgerModule {
   undo(token: string): Promise<void>;
   exportCsv(): Promise<number | null>;
   previewCsv(): Promise<CsvPreview | null>;
-  importCsv(token: string): Promise<{ added: number; duplicates: number }>;
+  importCsv(token: string): Promise<{ added: number; duplicates: number; profiles: number; matches: number }>;
   saveManual(draft: ManualEntry): Promise<number>;
   saveType(name: string, classification: Classification): Promise<number>;
   saveCategory(id: number, name: string, color: string, icon: string): Promise<void>;

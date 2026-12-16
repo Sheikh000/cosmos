@@ -66,6 +66,7 @@ class UpiCaptureModule : Module() {
         csvPreview = token to input
         mapOf(
           "token" to token, "added" to summary.added, "duplicates" to summary.duplicates,
+          "profiles" to summary.profiles, "matches" to summary.matches, "ambiguous" to summary.ambiguous,
           "invalid" to input.invalid, "inferred" to input.inferred,
         )
       }
@@ -75,7 +76,7 @@ class UpiCaptureModule : Module() {
       val input = requireNotNull(csvPreview?.takeIf { it.first == token }) { "Choose the CSV again to refresh the preview." }
       val summary = ledger().mergeCsv(input.second, apply = true)
       csvPreview = null
-      mapOf("added" to summary.added, "duplicates" to summary.duplicates)
+      mapOf("added" to summary.added, "duplicates" to summary.duplicates, "profiles" to summary.profiles, "matches" to summary.matches)
     }
 
     OnStartObserving {
@@ -171,7 +172,7 @@ class UpiCaptureModule : Module() {
       repository.savePaste(text, candidate, learn)
     }
 
-    AsyncFunction("addFriend") { name: String -> ledger().addFriend(name) }
+    AsyncFunction("addFriend") { name: String, nickname: String, separate: Boolean -> ledger().addFriend(name, nickname, separate) }
     AsyncFunction("calendarReminder") { date: String, title: String ->
       val start = LocalDate.parse(date).atTime(10, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
       val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
