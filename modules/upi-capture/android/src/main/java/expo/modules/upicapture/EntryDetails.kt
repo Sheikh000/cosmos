@@ -39,6 +39,8 @@ class RepaymentDraft : Record {
 
 class FriendChange : Record {
   @Field var action: String = ""
+  @Field var nickname: String = ""
+  @Field var reminder: String = ""
   @Field var owner: String = ""
   @Field var target: String = ""
   @Field var name: String = ""

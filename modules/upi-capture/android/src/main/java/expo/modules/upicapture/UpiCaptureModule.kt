@@ -2,6 +2,8 @@ package expo.modules.upicapture
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.provider.CalendarContract
 import android.content.pm.PackageManager
 import android.provider.Telephony
 import android.net.Uri
@@ -153,6 +155,15 @@ class UpiCaptureModule : Module() {
     }
 
     AsyncFunction("addFriend") { name: String -> ledger().addFriend(name) }
+    AsyncFunction("calendarReminder") { date: String, title: String ->
+      val start = LocalDate.parse(date).atTime(10, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+      val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.Events.TITLE, title)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 900_000L)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context().startActivity(intent)
+    }
     AsyncFunction("manageFriend") { change: FriendChange -> ledger().manageFriend(change) }
     AsyncFunction("editEntry") { id: Long, draft: ManualEntry -> offerUndo(ledger().editEntry(id, draft)) }
     AsyncFunction("deleteEntry") { id: Long -> offerUndo(ledger().deleteEntry(id)) }

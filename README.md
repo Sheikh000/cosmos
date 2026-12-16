@@ -44,6 +44,12 @@ Open **Friends → Add friend** to save someone before recording a payment. Choo
 
 Use **Linked accounts → Merge friends** on the profile you want to keep. A merge groups histories by payment name. Unlinking restores the separate profile, including accounts linked under it. Repayments recorded after merging remain with the profile used to record them. **Move transactions** reassigns selected loans, repayments or shares without moving money between banks. Friend names must be distinct. CSV exports contain individual transactions and shares but do not store profile links.
 
+Open a friend to search loans, shared expenses and repayments. The balance under each amount includes all activity through that transaction, even when filtering. **Edit profile** lets you change a name, add a searchable nickname, archive or restore a friend. Renaming retains the old name as an alias. Archived balances remain in totals.
+
+**Set reminder** shows a due date in Friends until settled or cleared. **Add to calendar** opens an editable event at 10 AM local time. Save it and choose alerts in your calendar. Calendar events are independent of Cosmos. **Share balance** previews a message before opening WhatsApp or the system share sheet.
+
+Open an eligible completed UPI payment to review a suggested friend, or use **Match a friend**. Suggestions use saved identifiers, linked UPI IDs, exact names and previous shared bills. Repayments require a sufficient balance in the correct direction. Review the proposed loan, repayment or split before saving. **Remember match** saves a suggestion only. Remove it in **Linked accounts**. Profiles, reminders and remembered matches are local and excluded from CSV.
+
 Home shows **Uncategorized UPI** for completed, uncategorized expenses and income from SMS or pasted messages in the selected month.
 
 Open a transaction to read its payment details and shares. Choose **Edit details** to change its amount, date, name, or tags, or to delete it. The latest edit or deletion can be undone from the temporary confirmation above the bottom navigation. Deleted entries are omitted from the ledger and CSV, and SMS re-scans remember which alerts were already seen.

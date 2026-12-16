@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { formatMoney, type FriendChange, type PersonBalance } from './ledger';
 import { useTheme } from './theme';
-import { keyOf } from './spending';
-import { namesOf } from './FriendPicker';
+import { matchesFriend } from './FriendPicker';
 
 export function FriendManager({ person, people, ids, manage, cancel }: {
   person: PersonBalance; people: PersonBalance[]; ids: number[] | null;
@@ -12,7 +11,7 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
   const { styles, colors } = useTheme();
   const [query, setQuery] = useState('');
   const owner = person.id;
-  const choices = people.filter(item => item !== person && namesOf(item).some(name => keyOf(name).includes(keyOf(query))));
+  const choices = people.filter(item => item !== person && !item.archived && matchesFriend(item, query));
   function confirm(title: string, message: string, change: FriendChange) {
     Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: () => manage(change) }]);
   }
@@ -23,6 +22,12 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
     </View>
     {!ids && <>
       <Text style={styles.small}>Link a payment name or UPI ID. Matching loans and debts count toward {person.name}’s balance.</Text>
+      {person.paymentKeys.map(identifier => <View key={identifier} style={styles.split}>
+        <Text style={[styles.body, styles.grow]}>UPI suggestion · {identifier}</Text>
+        <Pressable accessibilityRole="button" style={styles.iconButton}
+          onPress={() => confirm('Forget payment match?', 'Existing payments will stay unchanged.',
+            { owner, action: 'forget', name: identifier })}><Text style={styles.accent}>Forget</Text></Pressable>
+      </View>)}
       {person.aliases.map(alias => <View key={alias.id} style={styles.split}>
         <Text style={[styles.body, styles.grow]}>{alias.name}</Text>
         {alias.direct && <Pressable accessibilityRole="button" style={styles.iconButton}

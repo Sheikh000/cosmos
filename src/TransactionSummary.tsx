@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { paymentTime, paymentStatus, paymentType } from './activityFilters';
 import { categoryIcon, Icon } from './icons';
@@ -9,7 +10,8 @@ const fullDate = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata',
 });
 
-export function TransactionSummary({ entry, data, edit, split, busy }: {
+export function TransactionSummary({ entry, data, edit, split, busy, children }: {
+  children?: ReactNode;
   entry: Entry; data: Snapshot; edit: () => void; split: () => void; busy: boolean;
 }) {
   const { colors, styles } = useTheme();
@@ -35,6 +37,7 @@ export function TransactionSummary({ entry, data, edit, split, busy }: {
       <Text style={[styles.small, local.center]}>{paymentType(entry, data.types)} · {category?.name ?? 'Uncategorized'}</Text>
       {entry.review && <Text style={styles.body}>This reversal needs a matching payment reference before it changes your totals.</Text>}
     </View>
+    {children}
     {entry.splitPaise > 0 && <View style={styles.panel}>
       <View style={styles.split}>
         <Text style={styles.rowTitle}>Your share</Text>

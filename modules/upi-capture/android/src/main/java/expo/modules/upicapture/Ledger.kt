@@ -13,8 +13,14 @@ internal class Ledger(context: Context) {
 
   private fun mapped(entries: List<Entry>): List<Map<String, Any?>> {
     val upi = dao.upiIds().toSet()
-    return entries.map { it.asMap() + ("upi" to (it.id in upi)) }
+    return entries.map { entry ->
+      entry.asMap() + mapOf("upi" to (entry.id in upi), "paymentKey" to entry.paymentKey())
+    }
   }
+
+  private fun Entry.paymentKey(): String? =
+    merchantKey?.takeUnless { it.startsWith("payee:") || it.isBlank() }
+      ?: merchant?.takeIf { it.isNotBlank() }?.let { "name:" + personKey(it) }
 
   fun monthEntries(start: Long, end: Long) = mapped(dao.entries(start, end))
 
@@ -29,13 +35,21 @@ internal class Ledger(context: Context) {
     }
     val directory = FriendDirectory(dao.friends())
     val groups = directory.friends.groupBy(directory::root)
+    val matches = dao.paymentMatches().groupBy { it.friendId }
     val balances = summarizePeople(entries, directory::resolve).associateBy { personKey(it.name) }
     return groups.keys.sortedBy { it.key }.map { friend ->
       val profile = balances[friend.key] ?: PersonBalance(friend.name, Balance(), emptyList())
+      val settled = profile.balance.toReceive == profile.balance.toPay
+      if (settled && friend.reminder != null) dao.updateFriend(friend.copy(reminder = null))
       val aliases = groups.getValue(friend).filter { it != friend }.map {
         mapOf("name" to it.name, "id" to it.friendId, "direct" to (it.parentId == friend.friendId))
       }
-      profile.asMap() + mapOf("id" to friend.friendId, "aliases" to aliases)
+      val identifiers = groups.getValue(friend).flatMap { account ->
+        matches[account.friendId].orEmpty().map { it.identifier }
+      }
+      profile.asMap() + mapOf("id" to friend.friendId, "aliases" to aliases,
+        "nickname" to friend.nickname.orEmpty(), "archived" to friend.archived,
+        "reminder" to (if (settled) "" else friend.reminder.orEmpty()), "paymentKeys" to identifiers)
     }
   }
 
@@ -44,6 +58,38 @@ internal class Ledger(context: Context) {
     val owner = directory.friends.single { it.friendId == change.owner && it.parentId == null }
     val target = directory.friends.singleOrNull { it.friendId == change.target }
     when (change.action) {
+      "profile" -> {
+        val renamed = friendRecord(change.name)
+        val nickname = UpiParser.normalize(change.nickname)
+        require(nickname.length <= 50) { "Use a shorter nickname." }
+        if (owner.key != renamed.key) {
+          require(directory.friends.none { it.key == renamed.key }) { "This name is already used by a friend or linked account." }
+          // Keep historical transaction names resolvable without rewriting the ledger.
+          dao.renameFriend(owner.key, renamed.key, renamed.name)
+          dao.insertFriend(Friend(owner.key, owner.name, parentId = owner.friendId))
+        }
+        dao.updateFriend(owner.copy(key = renamed.key, name = renamed.name, nickname = nickname.ifBlank { null }))
+      }
+      "archive" -> dao.updateFriend(owner.copy(archived = true))
+      "restore" -> dao.updateFriend(owner.copy(archived = false))
+      "reminder" -> {
+        val date = change.reminder.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) }
+        dao.updateFriend(owner.copy(reminder = date?.toString()))
+      }
+      "remember" -> {
+        val id = change.ids.single()
+        val entry = activeEntry(id)
+        require(id in dao.upiIds() && entry.kind == "payment" && !entry.repayment &&
+          entry.status == "posted" && !entry.review && !entry.reversed && entry.paymentKey() == change.name) {
+          "This payment has changed. Open it again."
+        }
+        dao.rememberMatch(PaymentMatch(change.name, owner.friendId))
+      }
+      "forget" -> {
+        val match = dao.paymentMatches().single { it.identifier == change.name }
+        require(directory.root(directory.friends.single { it.friendId == match.friendId }) == owner)
+        dao.forgetMatch(match.identifier)
+      }
       "link" -> {
         val account = friendRecord(change.name)
         require(dao.insertFriend(account.copy(parentId = owner.friendId)) != -1L) {

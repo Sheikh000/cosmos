@@ -101,7 +101,13 @@ internal data class Pattern(
 internal data class Friend(@PrimaryKey val key: String, val name: String,
   @ColumnInfo(defaultValue = "''") val friendId: String = java.util.UUID.randomUUID().toString(),
   val parentId: String? = null,
+  val nickname: String? = null,
+  @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+  val reminder: String? = null,
 )
+
+@Entity(tableName = "payment_matches")
+internal data class PaymentMatch(@PrimaryKey val identifier: String, val friendId: String)
 
 @Dao
 internal interface LedgerDao {
@@ -137,6 +143,11 @@ internal interface LedgerDao {
   @Query("SELECT * FROM transactions WHERE reference = :reference AND direction = 'debit' AND kind = 'payment' AND status = 'posted' AND amountPaise = :amount")
   fun originalDebits(reference: String, amount: Long): List<Entry>
 
+  @Query("SELECT * FROM payment_matches") fun paymentMatches(): List<PaymentMatch>
+  @Insert(onConflict = OnConflictStrategy.REPLACE) fun rememberMatch(match: PaymentMatch)
+  @Query("DELETE FROM payment_matches WHERE identifier = :identifier") fun forgetMatch(identifier: String)
+  @Query("UPDATE friends SET `key` = :newKey, name = :name WHERE `key` = :oldKey")
+  fun renameFriend(oldKey: String, newKey: String, name: String)
   @Update fun updateFriend(friend: Friend)
   @Query("SELECT DISTINCT entryId FROM source_events WHERE `key` LIKE 'sms:%' OR `key` LIKE 'paste:%'")
   fun upiIds(): List<Long>
@@ -182,8 +193,8 @@ internal interface LedgerDao {
 }
 
 @Database(
-  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class],
-  version = 7,
+  entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class],
+  version = 8,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
@@ -252,12 +263,21 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo8 = object : Migration(7, 8) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE friends ADD COLUMN nickname TEXT")
+        db.execSQL("ALTER TABLE friends ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE friends ADD COLUMN reminder TEXT")
+        db.execSQL("CREATE TABLE payment_matches (identifier TEXT NOT NULL PRIMARY KEY, friendId TEXT NOT NULL)")
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
       instance ?: Room.databaseBuilder(
         context.applicationContext, LedgerDatabase::class.java, "cosmos.db",
-      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7).build().also { instance = it }
+      ).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8).build().also { instance = it }
     }
   }
 }

@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FriendManager } from './FriendManager';
-import { namesOf, ownsName } from './FriendPicker';
+import { Avatar, FriendProfile, reminderLabel } from './FriendProfile';
+import { matchesFriend, ownsName } from './FriendPicker';
 import { Icon } from './icons';
 import { formatMoney, type Direction, type FriendChange, type Entry, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
 type RecordMoney = (type: 'lent' | 'owed', name?: string) => void;
-const filters = ['All', 'Owe me', 'I owe', 'Settled'] as const;
+const filters = ['All', 'Owe me', 'I owe', 'Settled', 'Archived'] as const;
 const day = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
 
 function MoneyActions({ record, name }: { record: RecordMoney; name?: string }) {
@@ -38,9 +39,12 @@ export function People({ people, receive, pay, open, add, record }: {
   const [filter, setFilter] = useState<typeof filters[number]>('All');
   const [showSettled, setShowSettled] = useState(false);
   const [byAmount, setByAmount] = useState(true);
-  const settled = people.filter(item => item.entries.length && !item.receivable && !item.payable).length;
+  const settled = people.filter(item => !item.archived && item.entries.length && !item.receivable && !item.payable).length;
+  const archivedCount = people.filter(item => item.archived).length;
   const visible = people.filter(item => {
-    if (!namesOf(item).some(name => keyOf(name).includes(keyOf(query)))) return false;
+    if (!matchesFriend(item, query)) return false;
+    if (filter === 'Archived') return item.archived;
+    if (item.archived) return false;
     if (filter === 'Owe me') return item.receivable > 0;
     if (filter === 'I owe') return item.payable > 0;
     if (filter === 'Settled') return item.entries.length > 0 && !item.receivable && !item.payable;
@@ -70,6 +74,7 @@ export function People({ people, receive, pay, open, add, record }: {
         </View>
       </View>
     </View>
+    {!!archivedCount && <Text style={styles.small}>Totals include archived friends ({archivedCount}).</Text>}
     <MoneyActions record={record} />
     {people.length === 0 ? <View style={styles.emptyState}>
       <Text style={styles.rowTitle}>No friends yet</Text>
@@ -101,11 +106,10 @@ export function People({ people, receive, pay, open, add, record }: {
           const amounts = balances(person);
           return <Pressable key={person.id} accessibilityRole="button" onPress={() => open(person.name)}
             style={({ pressed }) => [styles.entryMain, index > 0 && styles.recentDivider, pressed && styles.pressed]}>
-            <View style={[styles.categoryBadge, { backgroundColor: colors.soft }]}>
-              <Text style={styles.accent}>{person.name.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()}</Text>
-            </View>
+            <Avatar person={person} />
             <View style={styles.grow}>
-              <Text style={styles.rowTitle}>{person.name}</Text>
+              <Text style={styles.rowTitle}>{person.name}{person.nickname ? ' · ' + person.nickname : ''}</Text>
+              {!!reminderLabel(person) && <Text style={[styles.small, { color: colors.warning }]}>{reminderLabel(person)}</Text>}
               {!!amounts.length && person.entries[0] && <Text numberOfLines={1} style={styles.small}>
                 {person.entries[0].purpose || (person.entries[0].kind === 'repayment' ? 'Repayment' : person.entries[0].splitPaise ? 'Shared bill' : 'Loan')} · {day.format(person.entries[0].time)}
               </Text>}
@@ -131,6 +135,26 @@ export function People({ people, receive, pay, open, add, record }: {
   </>;
 }
 
+const historyFilters = ['All', 'Loans', 'Expenses', 'Repayments'] as const;
+
+function timeline(person: PersonBalance) {
+  // Native history is newest first, including the transaction ID tie-breaker.
+  let running = person.receivable - person.payable;
+  return person.entries.map(entry => {
+    const share = entry.shares.reduce((sum, item) => sum + (ownsName(person, item.name) ? item.paise : 0), 0);
+    const repayment = entry.kind === 'repayment';
+    const type = share ? 'Expenses' : repayment ? 'Repayments' : 'Loans';
+    const label = share ? entry.merchant || entry.purpose || 'Shared expense' :
+      repayment ? (entry.direction === 'credit' ? 'Repayment received' : 'You paid back') :
+        entry.classification === 'lent' ? 'You lent' : 'You owed';
+    const positive = share > 0 || (repayment ? entry.direction === 'debit' : entry.classification === 'lent');
+    const delta = (positive ? 1 : -1) * (share || entry.amountPaise);
+    const balance = running;
+    running -= delta;
+    return { entry, type, label, delta, balance };
+  });
+}
+
 export function PersonDetails({ person, people, manage, record, repay, open }: {
   people: PersonBalance[]; manage: (change: FriendChange) => void;
   person: PersonBalance; record: RecordMoney; repay: (flow: Direction) => void; open: (entry: Entry) => void;
@@ -139,9 +163,16 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
   const amounts = balances(person);
   const [mode, setMode] = useState<'accounts' | 'select' | 'move' | null>(null);
   const [ids, setIds] = useState<number[]>([]);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<typeof historyFilters[number]>('All');
+  const rows = timeline(person).filter(({ entry, type, label, delta }) =>
+    (filter === 'All' || filter === type) &&
+    [label, entry.notes, entry.purpose, entry.merchant, entry.tags, entry.reference, day.format(entry.time),
+      String(Math.abs(delta) / 100), formatMoney(Math.abs(delta))].some(value => value && keyOf(value).includes(keyOf(query))));
   if (mode === 'accounts' || mode === 'move') return <FriendManager person={person} people={people}
     ids={mode === 'move' ? ids : null} manage={manage} cancel={() => setMode(null)} />;
   return <>
+    {!mode && <FriendProfile person={person} manage={manage} />}
     {!amounts.length && <Text style={styles.body}>{person.entries.length ? 'Settled up' : 'No outstanding balance'}</Text>}
     {amounts.map(row => <View key={row.flow} style={styles.panel}>
       <Text style={styles.body}>{row.value < 0 ? row.label : row.flow === 'credit' ? person.name + ' owes you' : 'You owe ' + person.name}</Text>
@@ -156,9 +187,9 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
     {!!person.grossReceive && !!person.grossPay && <Text style={styles.small}>
       Before offsetting · To receive {formatMoney(person.grossReceive)} · To pay {formatMoney(person.grossPay)}
     </Text>}
-    <MoneyActions record={record} name={person.name} />
+    {!person.archived && <MoneyActions record={record} name={person.name} />}
     <Pressable accessibilityRole="button" style={styles.button} onPress={() => setMode('accounts')}>
-      <Text style={styles.buttonText}>Linked accounts ({person.aliases.length}) · Merge friends</Text>
+      <Text style={styles.buttonText}>Linked accounts ({person.aliases.length + person.paymentKeys.length}) · Merge friends</Text>
     </Pressable>
     {!!person.entries.length && <View style={styles.split}>
       <Pressable accessibilityRole="button" style={styles.iconButton} onPress={() => { setIds([]); setMode(mode ? null : 'select'); }}>
@@ -169,24 +200,35 @@ export function PersonDetails({ person, people, manage, record, repay, open }: {
       </Pressable>}
     </View>}
     <Text accessibilityRole="header" style={styles.heading}>History</Text>
+    {!!person.entries.length && <>
+      <TextInput accessibilityLabel="Search history" placeholder="Search history" placeholderTextColor={colors.muted}
+        style={styles.input} value={query} onChangeText={setQuery} />
+      <View style={styles.wrap}>
+        {historyFilters.map(label => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: filter === label }}
+          style={[styles.chip, filter === label && styles.chipSelected]} onPress={() => setFilter(label)}>
+          <Text style={filter === label ? styles.accent : styles.small}>{label}</Text>
+        </Pressable>)}
+      </View>
+    </>}
     <View style={styles.recentList}>
-      {!person.entries.length && <Text style={[styles.body, local.empty]}>No shared expenses or payments yet.</Text>}
-      {person.entries.map((entry, index) => {
-        const share = entry.shares.reduce((sum, item) => sum + (ownsName(person, item.name) ? item.paise : 0), 0);
+      {!rows.length && <Text style={[styles.body, local.empty]}>{person.entries.length ? 'No matching transactions' : 'No shared expenses or payments yet.'}</Text>}
+      {rows.map(({ entry, type, label, balance, delta }, index) => {
         const selected = ids.includes(entry.id);
-        const repayment = entry.kind === 'repayment';
-        const label = share ? entry.merchant || entry.purpose || 'Shared expense' :
-          repayment ? (entry.direction === 'credit' ? 'Repayment received' : 'You paid back') :
-            entry.classification === 'lent' ? 'You lent' : 'You owed';
         return <Pressable key={entry.id} accessibilityRole={mode ? 'checkbox' : 'button'} accessibilityState={mode ? { checked: selected } : {}}
           onPress={() => mode ? setIds(selected ? ids.filter(id => id !== entry.id) : [...ids, entry.id]) : open(entry)}
           style={({ pressed }) => [styles.entryMain, index > 0 && styles.recentDivider, pressed && styles.pressed]}>
           <View style={styles.grow}>
             <Text style={styles.rowTitle}>{label}</Text>
-            <Text style={styles.small}>{share ? 'Their share · ' : ''}{day.format(entry.time)}</Text>
+            <Text style={styles.small}>{type === 'Expenses' ? 'Their share · ' : ''}{day.format(entry.time)}</Text>
             {!!entry.notes && <Text style={styles.small} numberOfLines={1}>{entry.notes}</Text>}
           </View>
-          <Text style={styles.amount}>{formatMoney(share || entry.amountPaise)}</Text>
+          <View style={local.values}>
+            <Text style={[styles.amount, { color: delta > 0 ? colors.accent : colors.warning }]}>
+              {delta > 0 ? '+' : '−'}{formatMoney(Math.abs(delta))}
+            </Text>
+            <Text style={styles.small}>{balance === 0 ? 'Settled' :
+              (balance > 0 ? 'Owes you ' : 'You owe ') + formatMoney(Math.abs(balance))}</Text>
+          </View>
           <Icon name={mode ? selected ? 'check-circle' : 'circle-outline' : 'chevron-right'} size={18} color={selected ? colors.accent : colors.muted} />
         </Pressable>;
       })}

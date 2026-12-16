@@ -21,6 +21,7 @@ import { ChoosePeople, ReviewShares, type Participant } from './SplitExpense';
 import { keyOf } from './spending';
 import { Activity } from './Activity';
 import { defaults, paymentType, type Filters } from './activityFilters';
+import { PaymentSuggestions, type PaymentAction } from './PaymentSuggestions';
 import { TransactionSummary } from './TransactionSummary';
 import { QuickEntry } from './QuickEntry';
 import { Home } from './Home';
@@ -386,6 +387,20 @@ export default function App() {
       setReviewSplit(false);
     }
     setSheet(destination);
+  }
+
+  function reviewPayment(entry: Entry, action: PaymentAction, name: string) {
+    if (action === 'repayment') {
+      openRepayment(entry, name);
+    } else if (action === 'split') {
+      edit(entry, 'split');
+      setParticipants([{ name, amount: '' }]);
+      setEqualSplit(true);
+    } else {
+      edit(entry);
+      setAssignedFriend(name);
+      setDetails(previous => ({ ...previous, classification: 'lent', customTypeId: null }));
+    }
   }
 
   async function saveEdit(entry: Entry) {
@@ -782,7 +797,14 @@ export default function App() {
     if (sheet === 'split') return splitEditor();
     if (sheet === 'summary' && currentEntry) return (
       <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => edit(currentEntry)}
-        split={() => edit(currentEntry, 'split')} />
+        split={() => edit(currentEntry, 'split')}>
+        <PaymentSuggestions key={currentEntry.id} entry={currentEntry} people={people} busy={busy}
+          review={(action, name) => reviewPayment(currentEntry, action, name)}
+          remember={change => { void run(async () => {
+            await ledger.manageFriend(change);
+            await refresh();
+          }); }} />
+      </TransactionSummary>
     );
     if (sheet === 'friend') return <>
       {field('Friend’s name', friendName, setFriendName)}
@@ -886,8 +908,12 @@ export default function App() {
         manage={change => { void run(async () => {
           await ledger.manageFriend(change);
           await refresh();
+          if (change.action === 'reminder') return;
           closeSheet();
-          showNotice({ move: 'Transactions moved.', link: 'Account linked.', unlink: 'Account unlinked.', merge: 'Friends merged. Unlink in Linked accounts to undo.' }[change.action]);
+          showNotice({ profile: 'Profile saved.', archive: 'Friend archived.', restore: 'Friend restored.',
+            remember: 'Payment match saved.', forget: 'Payment match removed.', move: 'Transactions moved.',
+            link: 'Account linked.', unlink: 'Account unlinked.', merge: 'Friends merged. Unlink in Linked accounts to undo.',
+          }[change.action]);
         }); }} record={openManual} open={openSummary}
         repay={flow => openRepayment(undefined, person.name, flow)} />
     );

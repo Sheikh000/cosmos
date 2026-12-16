@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { namesOf, ownsName } from './FriendPicker';
+import { matchesFriend, namesOf, ownsName } from './FriendPicker';
 import { Icon } from './icons';
 import { formatMoney, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
@@ -18,7 +18,7 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
     const friend = people.find(person => ownsName(person, item.name));
     return friend ? namesOf(friend).map(keyOf) : [keyOf(item.name)];
   }));
-  const choices = people.filter(item => !selected.has(keyOf(item.name)) && namesOf(item).some(label => keyOf(label).includes(keyOf(name))));
+  const choices = people.filter(item => !selected.has(keyOf(item.name)) && !item.archived && matchesFriend(item, name));
   const existing = people.find(item => ownsName(item, name));
   function add(value: string) {
     if (!value || selected.has(keyOf(value))) return;
@@ -41,7 +41,8 @@ export function ChoosePeople({ people, participants, onChange, onFocus }: {
     </View>
     <TextInput accessibilityLabel="Search or add a friend" placeholder="Search or add a friend" maxLength={100}
       style={styles.input} placeholderTextColor={colors.muted} value={query} onChangeText={setQuery}
-      onFocus={onFocus} onSubmitEditing={() => add(existing?.name ?? name)} />
+      onFocus={onFocus} onSubmitEditing={() => !existing?.archived && add(existing?.name ?? name)} />
+    {existing?.archived && <Text style={styles.small}>Restore this friend before adding them.</Text>}
     {!!name && selected.has(keyOf(name)) && <Text style={styles.small}>Already included</Text>}
     {!!name && !existing && !selected.has(keyOf(name)) &&
       <Pressable accessibilityRole="button" style={styles.button} onPress={() => add(name)}>
