@@ -7,9 +7,20 @@ import java.io.Writer
 import java.util.Locale
 import java.util.concurrent.Callable
 
-internal class Ledger(context: Context) {
+internal interface LedgerStore {
+  val dao: LedgerDao
+  fun <T> transaction(block: () -> T): T
+}
+
+private class RoomStore(context: Context) : LedgerStore {
   private val db = LedgerDatabase.get(context)
-  private val dao = db.ledger()
+  override val dao = db.ledger()
+  override fun <T> transaction(block: () -> T): T = db.runInTransaction(Callable { block() })
+}
+
+internal class Ledger(private val store: LedgerStore) {
+  constructor(context: Context) : this(RoomStore(context))
+  private val dao = store.dao
 
   private fun mapped(entries: List<Entry>, start: Long, end: Long, book: GroupBook): List<Map<String, Any?>> {
     val directory = FriendDirectory(dao.friends())
@@ -625,7 +636,7 @@ internal class Ledger(context: Context) {
     dao.update(reversal.copy(relatedId = debit.id, review = false))
   }
 
-  private fun <T> transaction(block: () -> T): T = db.runInTransaction(Callable { block() })
+  private fun <T> transaction(block: () -> T): T = store.transaction(block)
 
   companion object {
     private val classifications = setOf("expense", "income", "lent", "owed", "transfer")

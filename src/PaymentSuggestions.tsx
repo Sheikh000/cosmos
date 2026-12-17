@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { SearchSheet } from './SearchSheet';
 import { hasFullName, matchesFriend, ownsName } from './FriendPicker';
-import { type Entry, type FriendChange, type PersonBalance } from './ledger';
+import { classifications, type Entry, type FriendChange, type PersonBalance } from './ledger';
 import { keyOf } from './spending';
 import { useTheme } from './theme';
 
@@ -61,7 +61,7 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
     actions.push('loan');
     if (!sharedBefore && entry.amountPaise > 1) actions.push('split');
   }
-  const labels = { loan: 'I lent money', split: 'Split expense', repayment: outgoing ? 'I paid back' : 'Repayment received' };
+  const labels = { loan: classifications.lent, split: 'Split expense', repayment: outgoing ? 'I paid back' : 'Repayment received' };
   function option(label: string, press: () => void, primary = false) {
     return <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={press}
       style={[styles.chip, primary && styles.chipSelected]}>
@@ -79,7 +79,7 @@ export function PaymentSuggestions({ entry, people, review, remember, busy }: {
       </View>
       {option('Change', () => setChoosing(true))}
     </View>
-    {canRepay && <Text style={styles.small}>{outgoing ? 'You owe ' : 'They owe you '}{money(outstanding)}</Text>}
+    {canRepay && <Text style={styles.small}>{outgoing ? 'To pay ' : 'To receive '}{money(outstanding)}</Text>}
     <Text style={styles.small}>{actions.length ? 'Suggested · ' + labels[actions[0]] + '. Review before saving.' :
       'No outstanding balance covers this repayment.'}</Text>
     <View style={styles.wrap}>

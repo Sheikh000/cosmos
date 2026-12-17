@@ -24,7 +24,7 @@ interface Props {
 }
 
 const labels = {
-  expense: 'Paid to', income: 'Received from', lent: 'Lent to', owed: 'Who do you owe?', transfer: 'Account or name',
+  expense: 'Paid to', income: 'Received from', lent: 'Given to', owed: 'Taken from', transfer: 'Account or name',
 };
 
 export function QuickEntry({ month, entries, categories, friendPicker, amount, merchant, details, customLabel,

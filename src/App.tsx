@@ -15,7 +15,7 @@ import {
 import { TransactionRow } from './TransactionRow';
 import { Groups, GroupDetails } from './Groups';
 import { GroupPayment, GroupMembers } from './GroupForms';
-import { groupBalance } from './groupMath';
+import { equalShare, groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Settings } from './Settings';
@@ -354,7 +354,7 @@ export default function App() {
     await ledger.saveManual({ ...values, merchant, friendId: chosenFriendId ?? selectedId(people, merchant), direction, details, shares });
     setMonth(values.date.slice(0, 7));
     closeSheet();
-    showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : details.classification === 'owed' ? 'Amount owed recorded.' : 'Transaction added.');
+    showNotice(splitting ? `Split saved · Your share ${formatMoney(myShare)}` : details.classification === 'owed' ? 'Money taken recorded.' : 'Transaction added.');
     await refresh();
   }
 
@@ -527,6 +527,25 @@ export default function App() {
   const currentEntry = selectedEntry && (entries.find(item => item.id === selectedEntry.id)
     ?? people.flatMap(item => item.entries).find(item => item.id === selectedEntry.id)
     ?? selectedEntry);
+  const reminderEntry = sheet === 'summary' && currentEntry && countsAsSpending(currentEntry) &&
+    !currentEntry.groupId && !currentEntry.splitPaise && currentEntry.merchant ? currentEntry : undefined;
+
+  function reminderOptions(entry: Entry) {
+    const exists = data.monthly.some(plan => plan.seed === entry.id ||
+      (plan.name.toLowerCase() === entry.merchant?.toLowerCase() && plan.paise === entry.amountPaise));
+    Alert.alert('Monthly reminder', exists
+      ? 'A reminder is already set for this expense.'
+      : 'Home will remind you each month, starting one month after this payment. Nothing is recorded automatically.', [
+      { text: 'Cancel', style: 'cancel' },
+      exists ? { text: 'View reminders', onPress: () => setSheet('monthly') } :
+        { text: 'Remind me monthly', onPress: () => { void run(async () => {
+          await ledger.startMonthly(entry.id);
+          await refresh();
+          setSheet('monthly');
+        }); } },
+    ], { cancelable: true });
+  }
+
   // A contact choice can rename an existing participant or disambiguate two equal names.
   useEffect(() => {
     if (!sheet || !data.people.length) return;
@@ -743,11 +762,9 @@ export default function App() {
   const iconChoices = categoryIcons.filter(([label, icon]) => (label + ' ' + icon).toLowerCase().includes(iconQuery.trim().toLowerCase()));
 
   const billPaise = Math.round(Number(amount.replaceAll(',', '')) * 100);
-  const perPerson = Math.floor(billPaise / (participants.length + 1));
-  const remainder = billPaise % (participants.length + 1);
   const shares = participants.map((p, index) => ({
     friendId: p.friendId ?? selectedId(people, p.name), name: p.name.trim(),
-    amount: equalSplit ? String((perPerson + (index + 1 < remainder ? 1 : 0)) / 100) : p.amount,
+    amount: equalSplit ? String(equalShare(billPaise, participants.length + 1, index + 1) / 100) : p.amount,
   }));
   const myShare = billPaise - shares.reduce((sum, share) => sum + Math.round(Number(share.amount) * 100), 0);
 
@@ -909,16 +926,6 @@ export default function App() {
     if (sheet === 'summary' && currentEntry) return (
       <TransactionSummary entry={currentEntry} data={data} busy={busy} edit={() => revealForEdit(() => edit(currentEntry))}
         split={() => revealForEdit(() => edit(currentEntry, 'split'))}>
-        {countsAsSpending(currentEntry) && !currentEntry.groupId && !currentEntry.splitPaise && !!currentEntry.merchant &&
-          (data.monthly.some(plan => plan.seed === currentEntry.id || (plan.name === currentEntry.merchant && plan.paise === currentEntry.amountPaise))
-            ? button('Monthly expenses', () => setSheet('monthly'), false, busy, 'repeat')
-            : button('Repeat monthly', () => Alert.alert('Repeat monthly?', 'Remind me each month starting one month after this payment. No expense is added automatically.', [
-              { text: 'Cancel', style: 'cancel' }, { text: 'Repeat monthly', onPress: () => { void run(async () => {
-                await ledger.startMonthly(currentEntry.id);
-                await refresh();
-                setSheet('monthly');
-              }); } },
-            ]), false, busy, 'repeat'))}
         <PaymentSuggestions key={currentEntry.id} entry={currentEntry} people={people} busy={busy}
           review={(action, friend) => revealForEdit(() => reviewPayment(currentEntry, action, friend))}
           remember={change => { void run(async () => {
@@ -963,11 +970,11 @@ export default function App() {
     if (sheet === 'manual' && (initialDraft.current.type === 'lent' || initialDraft.current.type === 'owed')) {
       const lending = details.classification === 'lent';
       return <>
-        <Text style={styles.body}>{lending ? 'This increases what you will receive.' : 'This increases what you owe.'} Your spending stays the same.</Text>
+        <Text style={styles.body}>{lending ? 'You’ll get this money back.' : 'You’ll pay this money back.'} Your spending stays the same.</Text>
         <Text style={styles.rowTitle}>Amount (₹)</Text>
         <TextInput accessibilityLabel="Amount in rupees" autoFocus={!screenReader} keyboardType="decimal-pad" style={[styles.input, styles.balanceAmount]}
           placeholder="0" placeholderTextColor={colors.muted} value={amount} onChangeText={setAmount} onFocus={revealFocusedField} />
-        {field(lending ? 'Lent to' : 'I owe', merchant, value => { setChosenFriendId(undefined); setMerchant(value); setDetails({ ...details, remember: false }); },
+        {field(lending ? 'Given to' : 'Taken from', merchant, value => { setChosenFriendId(undefined); setMerchant(value); setDetails({ ...details, remember: false }); },
           { placeholder: 'Choose or enter a name' })}
         {friendPicker()}
         {dateField()}
@@ -1043,7 +1050,7 @@ export default function App() {
         {detailFields(Boolean(merchant.trim()) && currentEntry.kind === 'payment')}
         {!splitting && !currentEntry.splitPaise && people.some(item => (currentEntry.direction === 'credit' ? item.receivable : item.payable) >= currentEntry.amountPaise) && currentEntry.kind === 'payment' && currentEntry.status === 'posted' &&
           !currentEntry.reversed && !currentEntry.review &&
-          button(currentEntry.direction === 'credit' ? 'Link to money they owed you' : 'Link to money you owed', () => leaveEdit(currentEntry, () => openRepayment(currentEntry)), false, busy, 'cash-check')}
+          button(currentEntry.direction === 'credit' ? 'Mark as repayment received' : 'Mark as repayment made', () => leaveEdit(currentEntry, () => openRepayment(currentEntry)), false, busy, 'cash-check')}
         {button('Delete transaction', () => removeEntry(currentEntry), false, busy, 'trash-can-outline')}
       </>
     );
@@ -1079,7 +1086,7 @@ export default function App() {
               </>}
             {!matching.length && <Text style={styles.body}>No eligible balance for this payment.</Text>}
             {selectedPerson && <View style={styles.split}>
-              <Text style={styles.small}>{before === 0 ? 'Settled before payment' : before > 0 ? 'They owed you' : 'You owed them'}</Text>
+              <Text style={styles.small}>{before === 0 ? 'Settled before payment' : before > 0 ? 'To receive before payment' : 'To pay before payment'}</Text>
               <Text style={styles.balanceAmount}>{formatMoney(Math.abs(before))}</Text>
             </View>}
           </View>
@@ -1257,7 +1264,7 @@ export default function App() {
     backup: 'Create backup',
     restore: 'Restore backup',
     csv: 'CSV import preview',
-    scan: 'Review SMS payments', deleted: 'Recently deleted', monthly: 'Monthly expenses',
+    scan: 'Review SMS payments', deleted: 'Recently deleted', monthly: 'Monthly reminders',
   };
   const contacts = useContacts({ people, busy, run, refresh, allowed: coverage.contacts,
     open: id => { setPersonId(id); setSheet('person'); } });
@@ -1303,15 +1310,11 @@ export default function App() {
                 <Text style={[styles.buttonText, groupsOpen === !!i && styles.accent]}>{label}</Text>
               </Pressable>)}
             </View>
-            {groupsOpen ? <Groups groups={groups} create={() => setSheet('newGroup')} open={openGroup} /> : <>
-            {!!(groupTotals.receive || groupTotals.pay) && <Pressable accessibilityRole="button" style={styles.optionRow} onPress={() => setGroupsOpen(true)}>
-              <Text style={[styles.small, styles.grow]}>Groups · Receive {formatMoney(groupTotals.receive)} · Pay {formatMoney(groupTotals.pay)}</Text>
-              <Icon name="chevron-right" color={colors.accent} size={20} />
-            </Pressable>}
-            <People people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
-              open={id => { setPersonId(id); setSheet('person'); }}
-              add={() => { setManualFriend(false); setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />
-            </>}
+            {groupsOpen ? <Groups groups={groups} create={() => setSheet('newGroup')} open={openGroup} /> :
+              <People people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
+                groupTotals={groupTotals} showGroups={() => setGroupsOpen(true)}
+                open={id => { setPersonId(id); setSheet('person'); }}
+                add={() => { setManualFriend(false); setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />}
           </>}
           {tab === 'Insights' && <Insights key={month} month={month} entries={entries} categories={data.categories}
             people={people} groupTotals={groupTotals} styles={styles} colors={colors} renderPayments={rows}
@@ -1376,7 +1379,8 @@ export default function App() {
             <SafeAreaView style={styles.root}>
               <View style={styles.grow} importantForAccessibility={picker ? 'no-hide-descendants' : 'auto'}>
               <View style={styles.sheetHeader}>
-                <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{sheetTitle}</Text>
+                <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.heading, styles.grow]}>{sheetTitle}</Text>
+                {reminderEntry && button('', () => reminderOptions(reminderEntry), false, busy, 'dots-vertical', 'More options for monthly reminders')}
                 {button('', goBack, false, busy, showBack ? 'arrow-left' : 'close', showBack ? 'Back' : 'Close')}
               </View>
               {sheet === 'scan' && scan ? <SmsReview key={scan.token} scan={scan} busy={busy} apply={selected => { void run(async () => {
@@ -1393,7 +1397,7 @@ export default function App() {
                 <Transition key={sheetTitle}><View style={{ gap: 16 }}>{sheetBody()}</View></Transition>
               </ScrollView>}
               {sheet === 'manual' && !addingType && <View style={styles.formActions}>
-                {splitBill && !splitting ? splitButton('manual') : button(details.classification === 'owed' ? 'Save amount owed' : details.classification === 'lent' ? 'Save amount lent' :
+                {splitBill && !splitting ? splitButton('manual') : button(details.classification === 'owed' ? 'Save money taken' : details.classification === 'lent' ? 'Save money given' :
                   details.classification === 'expense' ? 'Save expense' : details.classification === 'income' ? 'Save income' : 'Save transaction',
                   () => { void run(saveManual); }, true, busy || addingType || !merchant.trim() || !amount.trim(), 'check')}
               </View>}
@@ -1404,7 +1408,7 @@ export default function App() {
                 {!!repaymentError && <Text accessibilityLiveRegion="polite" style={styles.error}>{repaymentError}</Text>}
                 {selectedPerson && !repaymentError && !!amount.trim() &&
                   <View style={styles.split} accessibilityLiveRegion="polite">
-                    <Text style={styles.small}>{after === 0 ? 'Settled after saving' : after > 0 ? 'They’ll owe you' : 'You’ll owe them'}</Text>
+                    <Text style={styles.small}>{after === 0 ? 'Settled after saving' : after > 0 ? 'To receive after saving' : 'To pay after saving'}</Text>
                     <Text style={[styles.balanceAmount, styles.accent, { flexShrink: 1 }]}>{formatMoney(Math.abs(after))}</Text>
                   </View>}
                 {button(linkedPayment ? 'Link repayment' : 'Save repayment', () => { void run(saveRepayment); },

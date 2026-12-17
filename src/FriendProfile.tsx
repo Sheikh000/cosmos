@@ -37,7 +37,7 @@ export function FriendProfile({ person, manage, hasGroups }: { hasGroups: boolea
   const amount = person.receivable || person.payable;
   const due = reminderLabel(person);
   const message = 'Hi ' + (person.nickname || person.fullName) + '! ' +
-    (amount ? (person.receivable ? 'You owe me ' : 'I owe you ') + formatMoney(amount) + '.' : 'We’re settled up.') +
+    (amount ? (person.receivable ? 'You still need to pay me ' : 'I still need to pay you ') + formatMoney(amount) + '.' : 'We’re settled up.') +
     (due ? ' Repayment date ' + person.reminder + '.' : '') + (hasGroups ? ' This excludes group balances.' : '');
   function share() {
     Alert.alert('Share balance', message, [

@@ -69,7 +69,8 @@ export function Activity({ data, month, onMonth, filters, onChange, onOpen, load
   const header = <View style={local.header}>
     {wide ? <View style={styles.split}>
       <Text style={styles.month}>{filters.scope === 'all' ? 'All months' : filters.from + ' – ' + filters.to}</Text>
-      <Pressable accessibilityRole="button" style={styles.iconButton} onPress={() => onChange({ ...filters, scope: 'month' })}>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Show only ' + monthLabel(month)}
+        style={[styles.iconButton, styles.iconLabel]} onPress={() => onChange({ ...filters, scope: 'month' })}>
         <Text style={[styles.small, styles.accent]}>{monthLabel(month)}</Text>
       </Pressable>
     </View> : <MonthPicker month={month} onChange={onMonth} />}

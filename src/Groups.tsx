@@ -13,9 +13,9 @@ export function Groups({ groups, create, open }: {
   const { styles, colors, money } = useTheme();
   return <>
     <View style={styles.split}>
-      <Text style={styles.heading}>Your groups</Text>
+      <Text accessibilityRole="header" style={styles.heading}>Your groups</Text>
       <Pressable accessibilityRole="button" style={[styles.iconButton, styles.iconLabel]} onPress={create}>
-        <Icon name="plus" size={20} color={colors.accent} /><Text style={styles.accent}>New group</Text>
+        <Icon name="plus" size={20} color={colors.accent} /><Text style={[styles.buttonText, styles.accent]}>New group</Text>
       </Pressable>
     </View>
     {!groups.length ? <View style={styles.emptyState}>
@@ -29,8 +29,8 @@ export function Groups({ groups, create, open }: {
         <View style={styles.grow}>
           <Text style={styles.rowTitle}>{group.name}</Text>
           <Text style={styles.small}>{group.members.length} members · Spent {money(group.total)}</Text>
-          {!!receive && <Text style={styles.accent}>You’re owed {money(receive)}</Text>}
-          {!!pay && <Text style={[styles.small, { color: colors.warning }]}>You owe {money(pay)}</Text>}
+          {!!receive && <Text style={styles.accent}>To receive {money(receive)}</Text>}
+          {!!pay && <Text style={[styles.small, { color: colors.warning }]}>To pay {money(pay)}</Text>}
           {!pay && !receive && <Text style={styles.small}>You’re settled up</Text>}
         </View>
         <Icon name="chevron-right" size={22} color={colors.muted} />
@@ -98,7 +98,7 @@ export function GroupDetails({ group, back, settle, addMembers, remove, focus }:
             return <View key={member.id} style={styles.split}>
               <Text style={[styles.body, styles.grow]}>{member.name}</Text>
               <Text style={styles.amount}>{!pay && !receive ? 'Settled' : net === 0 ? 'Net ' + money(0) :
-                (net > 0 ? 'Gets ' : 'Owes ') + money(Math.abs(net))}</Text>
+                (net > 0 ? 'To receive ' : 'To pay ') + money(Math.abs(net))}</Text>
             </View>;
           })}
           <Pressable accessibilityRole="button" style={styles.button} onPress={addMembers}><Text style={styles.accent}>Add members</Text></Pressable>
@@ -109,7 +109,7 @@ export function GroupDetails({ group, back, settle, addMembers, remove, focus }:
         {group.debts.map((debt, i) => <Pressable key={debt.from + ':' + debt.to} accessibilityRole="button" onPress={() => settle(debt)}
           style={({ pressed }) => [styles.entryMain, i > 0 && styles.recentDivider, pressed && styles.pressed]}>
           <View style={styles.grow}>
-            <Text style={styles.rowTitle}>{name(debt.from)} {debt.from === 'me' ? 'owe' : 'owes'} {debt.to === 'me' ? 'you' : name(debt.to)}</Text>
+            <Text style={styles.rowTitle}>{name(debt.from)} {debt.from === 'me' ? 'need to pay' : 'needs to pay'} {debt.to === 'me' ? 'you' : name(debt.to)}</Text>
             <Text style={styles.amount}>{money(debt.paise)}</Text>
           </View><Text style={styles.accent}>Settle up</Text>
         </Pressable>)}

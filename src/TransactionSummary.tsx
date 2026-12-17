@@ -17,7 +17,7 @@ export function TransactionSummary({ entry, data, edit, split, busy, children }:
   const { colors, styles, money } = useTheme();
   const category = data.categories.find(item => item.id === entry.categoryId);
   const status = paymentStatus(entry);
-  const label = entry.kind === 'obligation' ? 'Amount owed' : status !== 'Completed' ? 'Payment amount' :
+  const label = entry.kind === 'obligation' ? 'Money taken' : status !== 'Completed' ? 'Payment amount' :
     entry.direction === 'credit' ? 'Received' : entry.splitPaise ? 'Total paid' : 'Paid';
   const info = [
     ['Payment name', entry.personName && entry.personName !== entry.merchant ? entry.merchant : null],
@@ -43,17 +43,17 @@ export function TransactionSummary({ entry, data, edit, split, busy, children }:
         <Text style={styles.rowTitle}>Your share</Text>
         <Text style={[styles.balanceAmount, styles.accent]}>{money(personal(entry))}</Text>
       </View>
-      {entry.shares.map(share => <View key={share.name} style={styles.split}>
+      {entry.shares.map(share => <View key={share.friendId || share.name} style={styles.split}>
         <Text style={[styles.body, styles.grow]}>{share.name}</Text>
         <Text style={styles.amount}>{money(share.paise)}</Text>
       </View>)}
     </View>}
-    <View style={styles.split}>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={edit} style={[styles.button, styles.primary, styles.grow]}>
+    <View style={[styles.split, local.actions]}>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={edit} style={[styles.button, styles.primary, local.control]}>
         <Icon name="pencil-outline" size={19} color={colors.accentText} />
         <Text style={[styles.buttonText, styles.primaryText, local.action]}>Edit details</Text>
       </Pressable>
-      {countsAsSpending(entry) && <Pressable accessibilityRole="button" disabled={busy} onPress={split} style={[styles.button, styles.grow]}>
+      {countsAsSpending(entry) && <Pressable accessibilityRole="button" disabled={busy} onPress={split} style={[styles.button, local.control]}>
         <Icon name="account-multiple-outline" size={19} color={colors.accent} />
         <Text style={[styles.buttonText, local.action]}>{entry.splitPaise ? 'Edit split' : 'Split expense'}</Text>
       </Pressable>}
@@ -70,5 +70,7 @@ export function TransactionSummary({ entry, data, edit, split, busy, children }:
 const local = StyleSheet.create({
   summary: { alignItems: 'center', gap: 6, paddingVertical: 20 },
   center: { textAlign: 'center' },
+  actions: { flexWrap: 'wrap' },
+  control: { flexGrow: 1, flexBasis: 136 },
   action: { flexShrink: 1, textAlign: 'center' },
 });

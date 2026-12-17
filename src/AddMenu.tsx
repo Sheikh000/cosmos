@@ -6,13 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { matchesFriend } from './FriendPicker';
 import { SearchSheet } from './SearchSheet';
 import { Icon, type IconName } from './icons';
-import type { Classification, ExpenseGroup, PersonBalance } from './ledger';
+import { classifications, type Classification, type ExpenseGroup, type PersonBalance } from './ledger';
 import { useTheme } from './theme';
 
 export type AddAction = Classification | 'split' | 'paste';
 const options: [AddAction | 'settle', string, IconName][] = [
   ['expense', 'Expense', 'arrow-top-right'], ['income', 'Income', 'arrow-bottom-left'],
-  ['lent', 'I lent money', 'hand-coin-outline'], ['owed', 'I owe money', 'account-clock-outline'],
+  ['lent', classifications.lent, 'hand-coin-outline'], ['owed', classifications.owed, 'account-clock-outline'],
   ['split', 'Split bill', 'account-multiple-outline'], ['settle', 'Settle up', 'cash-check'],
   ['transfer', 'Transfer', 'swap-horizontal'], ['paste', 'Paste SMS', 'clipboard-text-outline'],
 ];
@@ -29,7 +29,7 @@ export function AddMenu({ close, choose, people, repay, groups, openGroup }: {
       ...groups.filter(g => g.debts.length).map(g => ({ id: 'group-' + g.id, name: g.name, detail: 'Group balances',
         matches: (query: string) => g.name.toLowerCase().includes(query.toLowerCase()), choose: () => openGroup(g.id) })),
       ...people.filter(p => p.payable || p.receivable).map(p => ({ id: p.id, name: p.name,
-        detail: (p.receivable ? 'Owes you ' : 'You owe ') + money(p.receivable || p.payable),
+        detail: (p.receivable ? 'To receive ' : 'To pay ') + money(p.receivable || p.payable),
         matches: (query: string) => matchesFriend(p, query), choose: () => repay(p) })),
     ];
     return <SearchSheet title="Settle up with" items={choices} empty="All settled up" close={() => setSettle(false)}

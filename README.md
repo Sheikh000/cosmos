@@ -43,8 +43,12 @@ If Linux detects the phone over USB but ADB lists no device, restart the SDK's A
 1. Install the SMS build on your Android 12+ phone. Tap the gear, then turn on **SMS & Automation → Automatic SMS capture**. The installer and phone must allow Android's restricted SMS permissions. Use **SMS permissions** to manage Android access.
 2. Send a small UPI payment, open Home, and check the amount, date, payee, and reference. Try one payment when Cosmos is in the background.
 3. In **Settings → SMS & Automation → Sync transactions**, select the month and choose **Sync now**. Grant history access, deselect unwanted alerts and import the selection. Skipped alerts remain eligible for later scans. Check the last sync time and count. Turn automatic capture off and repeat the sync to verify that manual sync works independently and skips duplicates.
-4. Use the center **+** to record a transaction with a payee, amount, category, and optional notes. Use **I owe money** in Friends to log an amount owed separately from spending. **Settings → Custom transaction types → Add custom type** creates a reusable label with an existing accounting treatment. Under **Notes and more**, turn on **Remember payee category** to save a rule. Check **Settings → Payee rules** to change or remove it. Verify that existing payments keep their categories.
+4. Use the center **+** to record a transaction with a payee, amount, category, and optional notes. Use **+ → Money taken** to record a loan you received separately from spending. **Settings → Custom transaction types → Add custom type** creates a reusable label with an existing accounting treatment. Under **Notes and more**, turn on **Remember payee category** to save a rule. Check **Settings → Payee rules** to change or remove it. Verify that existing payments keep their categories.
 5. Test a missed alert with **+ → Paste payment message → Read message**. Correct the fields if needed. Eligible new formats can be remembered. A month scan can try the saved format on past messages.
+
+## Friends list
+
+Tap **Direct balance & loans** for **Money given**, **Money taken**, the all-time breakdown and separate group totals. Use **Filters** beside search to change the list or sort order. Search includes settled friends in the All view. Use the centre **+** or open a friend’s profile to record lending or borrowing.
 
 ## Phone contacts and friend selection
 
@@ -56,7 +60,7 @@ Search by name, nickname or linked number. Short suggestions prioritise recent d
 
 ## Friends, edits, and CSV
 
-Open **Friends → Add friend** to save someone before recording a payment. Choose **Split with friends** on a new expense or **Split expense** on a completed payment. Select friends, then tap **Continue**. Choose equal shares or enter a custom amount per friend. Equal splits distribute any remaining paise starting with your share. The transaction keeps the full bank amount, spending totals include your share, and Friends shows how much each friend owes. Use **I lent money** when someone owes you or **I owe money** when you owe them. On a person's page, **Settle up** starts with the net amount due. Enter a smaller amount for a partial repayment. A completed bank transaction can also be marked as a repayment from its details.
+Open **Friends → Add friend** to save someone before recording a payment. Choose **Split with friends** on a new expense or **Split expense** on a completed payment. Select friends, then tap **Continue**. Choose equal shares or enter a custom amount per friend. Equal splits distribute any remaining paise starting with your share. The transaction keeps the full bank amount, spending totals include your share, and Friends shows how much each friend needs to pay. In Friends, use **Money given** for a loan you gave or **Money taken** for a loan you received. On a person's page, **Settle up** starts with the net amount due. Enter a smaller amount for a partial repayment. A completed bank transaction can also be marked as a repayment from its details.
 
 Use **Linked accounts → Merge friends** on the profile you want to keep. A merge groups histories by friend ID. Unlinking restores the separate profile, including accounts linked under it. Repayments recorded after merging remain with the profile used to record them. **Move transactions** reassigns selected loans, repayments or shares without moving money between banks. If a name matches an existing profile, choose **Create separate friend** to keep two balances. A nickname or short ID distinguishes the two in pickers. Legacy transactions already combined under a single name stay together until you move them.
 
@@ -76,7 +80,7 @@ Use **Settings → Your data** to export all months or to import a Cosmos CSV th
 
 ## Monthly expenses and recently deleted
 
-Open a completed, unshared expense with a payee and choose **Repeat monthly**. The first due date is one month after that payment. Short months use the last available day. Home shows a shortcut when a payment is due. See all reminders in **Settings → Monthly expenses**.
+Open a completed, unshared expense with a payee and choose **⋮ → Remind me monthly**. The first due date is one month after that payment. Short months use the last available day. Home shows a shortcut when a payment is due. See all reminders in **Settings → Monthly reminders**.
 
 Choose an existing payment or confirm a new expense dated today. Suggestions include unshared expenses of the same amount within seven days of the due date or paid today. Check the payee before linking. Skipping or stopping a reminder leaves recorded payments unchanged. Automatic SMS capture works independently.
 
@@ -90,7 +94,7 @@ In an open group, tap the **centre +** for a group expense. Choose one payer, en
 
 If the payment is already in Cosmos, choose **Use an existing payment** to link an eligible unsplit payment from the month selected on Home. This also works for settlements involving you. A manually recorded group bill and a separate SMS payment are independent until linked. If you added the bill manually by mistake, expand the latest addition, undo it and record it again using the existing payment. Undo keeps the original bank record. A reversed linked payment is excluded from group totals.
 
-Only your share counts toward spending, even when someone else paid. For a ₹900 dinner split equally among three, each share is ₹300. If you paid, the other two each owe you ₹300. Home and Insights include group balances, while friend profiles separate direct and group activity. Bills entirely between other members stay in the group history.
+Only your share counts toward spending, even when someone else paid. For a ₹900 dinner split equally among three, each share is ₹300. If you paid, the other two each need to pay you ₹300. Home and Insights include group balances, while friend profiles separate direct and group activity. Bills entirely between other members stay in the group history.
 
 Tap a debt to record a full or partial settlement. This records a payment already made. Opposing debts between the same two people offset within that group. Cosmos does not redirect payments through other members. Expand a history item to see individual shares. Only the most recently added group record can be undone.
 

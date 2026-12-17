@@ -164,7 +164,7 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSm
       </>)}
     </>)}
     {group('Organization', <>
-      {row('repeat', 'Monthly expenses', data.monthly.length ? String(data.monthly.length) : 'Set up from a payment', onMonthly)}
+      {row('repeat', 'Monthly reminders', data.monthly.length ? String(data.monthly.length) : 'Set up from an expense', onMonthly)}
       {row('shape-outline', 'Categories', String(data.categories.length), onCategories)}
       {row('format-list-bulleted-type', 'Custom transaction types', String(data.types.length), onTypes)}
       {row('account-cog-outline', 'Payee rules', String(data.rules?.length ?? 0), <RuleList data={data} busy={busy} onRule={onRule} />)}

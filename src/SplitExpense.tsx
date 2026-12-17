@@ -74,7 +74,7 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
       <View style={styles.split}><Text style={styles.rowTitle}>Your share</Text>
         <Text style={styles.amount}>{valid ? money(mine) : '—'}</Text>
       </View>
-      {shares.map((share, index) => <View key={share.name} style={[styles.split, styles.recentDivider, local.share]}>
+      {shares.map((share, index) => <View key={share.friendId || share.name} style={[styles.split, styles.recentDivider, local.share]}>
         <Text style={[styles.body, styles.grow]}>{share.name}</Text>
         {equal ? <Text style={styles.amount}>{money(Math.round(Number(share.amount) * 100))}</Text> :
           <TextInput accessibilityLabel={'Share for ' + share.name + ' in rupees'} value={share.amount} keyboardType="decimal-pad"
@@ -85,7 +85,7 @@ export function ReviewShares({ equal, setEqual, shares, changeAmount, total, min
     {!equal && <Text style={styles.small}>The rest of the bill is your share.</Text>}
     <View style={styles.panel} accessibilityLiveRegion="polite">
       <View style={styles.split}><Text style={styles.body}>Total paid</Text><Text style={styles.amount}>{money(total)}</Text></View>
-      <View style={styles.split}><Text style={styles.rowTitle}>Friends owe you</Text>
+      <View style={styles.split}><Text style={styles.rowTitle}>To receive from friends</Text>
         <Text style={[styles.balanceAmount, styles.accent]}>{valid ? money(total - mine) : '—'}</Text>
       </View>
     </View>

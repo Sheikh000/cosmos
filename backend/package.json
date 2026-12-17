@@ -1,0 +1,18 @@
+{
+  "name": "cosmos-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.7.0" },
+  "scripts": {
+    "pilot:invite": "node --env-file-if-exists=.env src/pilot.js invite",
+    "pilot:activate": "node --env-file-if-exists=.env src/pilot.js activate",
+    "bootstrap:owner": "node --env-file-if-exists=.env src/bootstrap.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongodb": "^7.9.1"
+  }
+}

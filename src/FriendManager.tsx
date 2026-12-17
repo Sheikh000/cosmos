@@ -48,7 +48,7 @@ export function FriendManager({ person, people, ids, manage, cancel }: {
       if (ids) confirm('Move to ' + item.name + '?', 'Move ' + ids.length + ' selected transactions or shares from ' + person.name + '. Original payment amounts stay the same.',
           { action: 'move', owner, target: item.id, ids });
       else confirm('Merge ' + item.name + ' into ' + person.name + '?',
-            item.entries.length + ' transactions will be linked. ' + (net > 0 ? 'They will owe you ' : net < 0 ? 'You will owe ' : 'Settled · ') +
+            item.entries.length + ' transactions will be linked. ' + (net > 0 ? 'To receive after merging ' : net < 0 ? 'To pay after merging ' : 'Settled · ') +
             money(Math.abs(net)) + '. You can undo this in Linked accounts.',
             { action: 'merge', owner, target: item.id });
     }} />

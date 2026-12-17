@@ -87,14 +87,16 @@ export function MonthlyList({ rows, busy, run, refresh }: Actions & { rows: Snap
   const { styles, money, colors } = useTheme();
   const [open, setOpen] = useState<number>();
   return <FlatList data={rows} keyExtractor={item => String(item.seed)} contentContainerStyle={styles.sheetContent}
-    ListHeaderComponent={<Text style={styles.body}>Open a completed, unshared expense and choose “Repeat monthly”. Nothing is added until you confirm.</Text>}
-    ListEmptyComponent={<Text style={styles.small}>No monthly expenses yet.</Text>}
+    ListHeaderComponent={<Text style={styles.body}>{rows.length
+      ? 'Choose a reminder to match a payment, record an expense or skip a month.'
+      : 'Open a completed, unshared expense with a payee. Tap the three dots and choose “Remind me monthly”.'}</Text>}
+    ListEmptyComponent={<Text style={styles.small}>No reminders yet. Nothing is recorded automatically.</Text>}
     renderItem={({ item }) => {
       const expanded = open === item.seed;
       const due = day.format(new Date(item.due));
       const title = item.name + ' · ' + money(item.paise);
       function decide(action: 'stop' | 'skip' | 'link' | 'paid', message: string, id = 0) {
-        const label = { stop: 'Stop repeating', skip: 'Skip month', link: 'Use payment', paid: 'Record expense' }[action];
+        const label = { stop: 'Stop reminder', skip: 'Skip month', link: 'Use payment', paid: 'Record expense' }[action];
         Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: label, onPress: () => { void run(async () => {
           try {
             await ledger.decideMonthly(item.seed, item.due, action, action === 'link' ? [id] : item.matches.map(row => row.id));
@@ -119,7 +121,7 @@ export function MonthlyList({ rows, busy, run, refresh }: Actions & { rows: Snap
             press={() => decide('paid', 'Add a new expense dated today for the payment due ' + due + '?')} />
           <View style={styles.wrap}>
             <Action busy={busy} label="Skip month" press={() => decide('skip', 'Skip ' + due + ' without recording a payment?')} />
-            <Action busy={busy} label="Stop repeating" press={() => decide('stop', 'Remove this reminder? All payments stay in the ledger.')} />
+            <Action busy={busy} label="Stop reminder" press={() => decide('stop', 'Remove this reminder? All payments stay in the ledger.')} />
           </View>
         </>}
       </View>;

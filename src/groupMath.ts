@@ -20,10 +20,15 @@ export function parseGroupAmount(text: string) {
   return amount <= 9_000_000_000_000 ? amount : 0;
 }
 
+// Participant order determines who receives each spare paisa.
+export function equalShare(total: number, count: number, index: number) {
+  return Math.floor(total / count) + (index < total % count ? 1 : 0);
+}
+
 export function groupShares(total: number, ids: string[], custom?: Record<string, string>) {
   return ids.map((id, index) => ({
     id, paise: custom ? parseGroupAmount(custom[id] ?? '') :
-      Math.floor(total / ids.length) + (index < total % ids.length ? 1 : 0),
+      equalShare(total, ids.length, index),
   }));
 }
 

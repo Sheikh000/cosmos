@@ -211,8 +211,8 @@ export default function Insights({ month, entries, categories, people, groupTota
     <Disclosure key={'other-' + tag} title="Other activity" subtitle="Income, refunds, loans and debts">
       {metric('Credits', money(current.credits))}
       {metric('Refunds', money(current.refunds))}
-      {metric('Money lent, including shared bills', money(current.lent + current.covered))}
-      {metric('Money owed entries', money(current.owed))}
+      {metric('Money given, including shared bills', money(current.lent + current.covered))}
+      {metric('Money taken', money(current.owed))}
     </Disclosure>
   </>;
 }

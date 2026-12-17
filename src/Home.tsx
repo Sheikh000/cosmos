@@ -110,7 +110,7 @@ export function Home({ month, entries, people, receive, pay, reviews, onMonth, o
     {uncategorized > 0 && <Pressable accessibilityRole="button" onPress={() => onActivity('uncategorized')}
       style={[styles.split, local.review, { backgroundColor: colors.soft }]}>
       <Icon name="tag-outline" size={21} color={colors.accent} />
-      <Text style={[styles.buttonText, styles.grow]}>Uncategorized UPI · {uncategorized}</Text>
+      <Text style={[styles.buttonText, styles.grow]}>Categorize {uncategorized} UPI {uncategorized === 1 ? 'payment' : 'payments'}</Text>
       <Icon name="chevron-right" color={colors.accent} size={20} />
     </Pressable>}
     {reviews > 0 && <Pressable accessibilityRole="button" onPress={() => onActivity('review')}
