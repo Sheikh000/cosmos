@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, BackHandler, Image, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { requireNativeModule } from 'expo';
 import mark from '../assets/cosmos-mark.png';
 import { useTheme } from './theme';
 
 type Action = 'request' | 'restore' | 'login' | 'activate' | 'logout';
 type Result = { state: 'active'; displayName: string; accountId: string }
-  | { state: 'requested' | 'signedOut' | 'activated' | 'localLogout' | 'expired' | 'offline' | 'limited' | 'invalid' | 'storage' | 'disabled' };
+  | { state: 'offline'; accountId?: string }
+  | { state: 'requested' | 'signedOut' | 'activated' | 'localLogout' | 'expired' | 'limited' | 'invalid' | 'storage' | 'disabled' };
 
 const native = requireNativeModule<{
   needsWelcome(): boolean;
@@ -144,6 +145,12 @@ export function AccountPanel({ account, onSubmit, finish }: {
     }
   }
 
+  function signOut() {
+    Alert.alert('Sign out?', 'Any unsent Cosmos loans and cached shared history will be removed from this device. Your private ledger stays here.', [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => void run('logout') },
+    ]);
+  }
+
   function button(label: string, press: () => void, primary = false) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: busy }}
       disabled={busy} onPress={press} style={[styles.button, primary && styles.primary, busy && styles.disabled]}>
@@ -169,7 +176,7 @@ export function AccountPanel({ account, onSubmit, finish }: {
     {button('Sign in', () => navigate('login'), true)}
     {button('Create account', () => navigate('request'))}
     {button('Continue offline', finish)}
-    <Text style={styles.small}>Your existing payments and SMS stay on this device.</Text>
+    <Text style={styles.small}>Personal payments and SMS stay on this device. Cosmos loans sync separately.</Text>
   </>;
 
   const title = { login: 'Sign in', request: 'Create account', activate: 'Activate account', waiting: 'Request received', welcome: 'Welcome' }[mode];
@@ -179,11 +186,11 @@ export function AccountPanel({ account, onSubmit, finish }: {
     {state === 'active' ? <>
       <Text style={styles.rowTitle}>{result.displayName}</Text>
       {button('Refresh account', () => void run('restore'))}
-      {button('Sign out', () => void run('logout'))}
+      {button('Sign out', signOut)}
     </> : state === 'storage' || state === 'offline' || state === 'limited' || state === 'invalid' ? <>
       {state === 'storage' && <Text style={styles.error}>Cannot access the secure session. Check that the latest debug build is installed.</Text>}
       {button('Retry connection', () => void run('restore'), true)}
-      {button('Sign out on this device', () => void run('logout'))}
+      {button('Sign out on this device', signOut)}
     </> : <>
       <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{title}</Text>
       {state === 'activated' && mode === 'login' && <Text accessibilityLiveRegion="polite" style={styles.accent}>Account activated. Sign in with your new passphrase.</Text>}
@@ -192,7 +199,7 @@ export function AccountPanel({ account, onSubmit, finish }: {
       {mode === 'waiting' ? <Text style={styles.body}>If approved, you’ll receive a one-time invitation privately. You can continue offline and enter it later in Settings → Cosmos account.</Text> : <>
         <Text style={styles.small}>{mode === 'request'
           ? 'Use synthetic details only. Requesting access sends your display name and number for review. Cosmos keeps your name, a protected number lookup and its last four digits for up to seven days.'
-          : 'Use synthetic pilot details only. Your ledger and SMS stay on this device.'}</Text>
+          : 'Use synthetic pilot details only. Private payments and SMS stay on this device.'}</Text>
         {field('Mobile number (+91)', phone, setPhone)}
         {mode !== 'login' && field('Display name', name, setName)}
         {mode === 'activate' && field('Invitation token', invite, setInvite, true)}

@@ -1,3 +1,4 @@
+import { direct } from './direct.js';
 import { discovery } from './discovery.js';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
@@ -21,6 +22,7 @@ export function friends(db, secrets, authenticate, limit) {
     next();
   });
 
+  direct(db, router, authenticate, limit);
   const phoneLookup = phone => lookup(secrets.phone, phone);
   const { onSave, eligible, reviews } = discovery(db, router, authenticate, limit, phoneLookup);
 

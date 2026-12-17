@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { requireNativeModule } from 'expo';
+import { HistoryReview } from './DirectLoans';
+import type { Direct } from './directLedger';
 import { ledger, type PersonBalance } from './ledger';
 import { matchesFriend } from './FriendPicker';
 import { useTheme } from './theme';
@@ -149,7 +151,7 @@ export function PilotSearch({ ownerId, people, open, saved }: {
   </>;
 }
 
-export function PilotFriends({ ownerId }: { ownerId: string }) {
+export function PilotFriends({ ownerId, direct }: { ownerId: string; direct: Direct }) {
   const { styles } = useTheme();
   const { run, call, button, field, feedback, busy } = usePilot(ownerId);
   const [expanded, setExpanded] = useState(false);
@@ -173,7 +175,7 @@ export function PilotFriends({ ownerId }: { ownerId: string }) {
     void run(async () => {
       await call(operation, fields);
       setVerification('');
-      await load();
+      await Promise.all([load(), direct.refresh()]);
     });
   }
   const pending = page?.guests.filter(g => g.review).length ?? 0;
@@ -188,9 +190,9 @@ export function PilotFriends({ ownerId }: { ownerId: string }) {
     </Pressable>
     {feedback}
     {expanded && <>
-      <Text style={styles.small}>These profiles are private to your account. Linking an identity shares no history or balances.</Text>
+      <Text style={styles.small}>Earlier guest loans stay private unless you select them to share. New loans to members are shared.</Text>
       <View style={styles.wrap}>
-        {button('Refresh', () => void run(load))}
+        {button('Refresh', () => void run(async () => { await Promise.all([load(), direct.refresh()]); }))}
         {profile && button(profile.discoverable ? 'Discovery on' : 'Discovery off', () => {
           setManage(!manage); setVerification('');
         })}
@@ -223,7 +225,10 @@ export function PilotFriends({ ownerId }: { ownerId: string }) {
           {review && <>
             <Text style={styles.heading}>{review.displayName} · •••• {review.suffix}</Text>
             <Text style={styles.small}>Is this the person you saved? Wrong person removes the lookup and keeps the guest.</Text>
-            {button('Link identity only', () => mutate('review', { guestId: row.guestId, reviewId: review.reviewId, decision: 'link' }), true)}
+            <HistoryReview key={review.reviewId} direct={direct} guestId={row.guestId} accountId={review.accountId}
+              name={review.displayName} busy={busy} submit={fields => mutate('review', {
+                guestId: row.guestId, reviewId: review.reviewId, decision: 'link', ...fields,
+              })} />
             {button('Wrong person', () => mutate('review', { guestId: row.guestId, reviewId: review.reviewId, decision: 'wrong' }))}
             {button('Review later', () => setSelected(''))}
           </>}

@@ -21,7 +21,7 @@ for aar in "$cache"/{androidx.room/room-runtime-android/2.8.4,androidx.sqlite/sq
 done
 src=modules/upi-capture/android/src/main/java/expo/modules/upicapture
 java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$cp" -d "$tmp/tests.jar" \
-  "$src"/{LedgerBackup,Ledger,LedgerDatabase,MonthlyBook,Groups,ContactLinks,CsvImport,CsvLedger,CsvMerge,EntryDetails,PeopleBalances,UpiParser}.kt \
+  "$src"/{LedgerBackup,Ledger,LedgerDatabase,DirectLedger,MonthlyBook,Groups,ContactLinks,CsvImport,CsvLedger,CsvMerge,EntryDetails,PeopleBalances,UpiParser}.kt \
   tests/SharedExpenseSmoke.kt tests/FinancialSmoke.kt
 for suite in SharedExpenseSmoke FinancialSmoke; do
   java -cp "$tmp/tests.jar:$cp" "expo.modules.upicapture.${suite}Kt"

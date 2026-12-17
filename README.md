@@ -1,12 +1,14 @@
 # Cosmos
 
-Cosmos is an Android-only UPI expense ledger. SMS parsing, rules and ledger records stay on the device. The two build modes use separate Android package IDs and separate databases.
+Cosmos is an Android-only UPI expense ledger. SMS parsing, rules and private device ledger records stay on the device. The two build modes use separate Android package IDs and separate databases.
 
 ## Optional debug pilot
 
 A fresh debug install offers **Sign in**, **Create account** and **Continue offline**. Existing ledgers open Home. Use **Settings → Pilot → Cosmos account** to join later. Only member accounts can sign in on Android. The owner manages pilot requests in a [separate web dashboard](backend/README.md#web-administration). Use synthetic details only. Release builds remain offline.
 
-Signed-in debug users can save private pilot identities in **Friends → Add friend** and manage discovery or review matches under **Cosmos friends**. See the [synthetic pilot walkthrough](backend/README.md#friends-pilot). This does not link or share local transactions.
+Signed-in debug users can save private pilot identities in **Friends → Add friend** and manage discovery or review matches under **Cosmos friends**. See the [synthetic pilot walkthrough](backend/README.md#friends-pilot). The private device ledger stays separate.
+
+In the signed-in debug pilot, open **+** to record money lent or borrowed. Choose **Record on this phone only** for a local entry. A Cosmos member loan is visible to both accounts. A Cosmos guest loan syncs to your account only. Linking a guest shares only the earlier loans you select. Check the resulting balance before confirming. Open **Friends** to view history or retry pending loans. Sync before signing out, which discards pending entries on this device.
 
 ## Home and adding payments
 

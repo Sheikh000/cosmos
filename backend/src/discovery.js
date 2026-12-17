@@ -1,3 +1,4 @@
+import { grantHistory } from './direct.js';
 import { randomUUID } from 'node:crypto';
 import { Failure, digest } from './security.js';
 import { transaction } from './identity.js';
@@ -99,6 +100,7 @@ export function discovery(db, router, authenticate, limit, phoneLookup) {
 
   router.post('/block', write(async (ownerId, { accountId }, session) => {
     if (typeof accountId !== 'string' || accountId === ownerId) throw new Failure(400);
+    await accounts.updateOne({ _id: ownerId }, { $inc: { directRevision: 1 } }, { session });
     const pair = { actor: ownerId, target: accountId };
     await blocks.updateOne(pair, { $setOnInsert: { at: new Date() } }, { session, upsert: true });
     await numbers.updateMany({ $or: [
@@ -121,9 +123,17 @@ export function discovery(db, router, authenticate, limit, phoneLookup) {
     return { success: true };
   }));
 
-  router.post('/review', write(async (ownerId, { guestId, reviewId, decision }, session) => {
+  router.post('/review', write(async (ownerId, body, session) => {
+    const { guestId, reviewId, decision } = body;
     if (typeof guestId !== 'string' || typeof reviewId !== 'string' ||
         !['link', 'wrong'].includes(decision)) throw new Failure(400);
+    const prior = await db.collection('historyGrants').findOne({ _id: reviewId, actor: ownerId, guestId }, { session });
+    if (prior) {
+      if (decision !== 'link' || (body.revision ?? 0) !== prior.revision ||
+          (body.sharedRevision ?? 0) !== prior.sharedRevision ||
+          JSON.stringify(body.eventIds ?? []) !== JSON.stringify(prior.eventIds)) throw new Failure(409);
+      return { success: true };
+    }
     const filter = { _id: guestId, ownerId };
     const row = await numbers.findOne({ ...filter, 'review.id': reviewId,
       expiresAt: { $gt: new Date() } }, { session });
@@ -132,6 +142,7 @@ export function discovery(db, router, authenticate, limit, phoneLookup) {
       keyVersion: row.keyVersion, verificationRevision: row.review.revision }, session);
     if (!candidate) throw new Failure(409);
     if (decision === 'link') {
+      await grantHistory(db, session, ownerId, guestId, candidate._id, body);
       const result = await guests.updateOne({ ...filter, accountId: { $exists: false } },
         { $set: { accountId: candidate._id, linkedAt: new Date() } }, { session });
       if (!result.matchedCount) throw new Failure(409);

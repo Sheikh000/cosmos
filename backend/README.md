@@ -53,7 +53,7 @@ Use a fresh authenticator code for each successful admin operation. Deliver invi
 
 For Render use `backend` as service root, `npm ci`, `npm start`, `HOST=0.0.0.0`, the platform port and `/ready`. Set secrets through the host. The API currently limits by socket peer and account. Configure a trusted proxy boundary before deployment or clients behind the proxy will share an IP quota.
 
-Remaining [pilot work](../backend-plan.md) includes recovery, production number verification, history grants, ledger authorization, hosting and log review, load checks and backup restoration.
+Remaining [pilot work](../backend-plan.md) includes recovery, production number verification, group history grants, group authorization, hosting and log review, load checks and backup restoration.
 
 ## Troubleshooting the pilot CLI
 
@@ -82,9 +82,27 @@ Member endpoints require a bearer token.
 | GET /v1/friends/guests | Optional after query parameter from previous next value | Up to 50 own guests with lookup expiry |
 | PATCH /v1/friends/guests/:guestId | alias or phone or both | Update alias, supply a number to start a new 90-day lookup, or send null to clear the number |
 
-Phone lookups use versioned HMACs. Expiry leaves the guest profile intact. No guest operation grants access to history. A pending review is embedded in the expiring guest lookup. Both discovery opt-in and guest saves reconcile matches transactionally. Replacing the lookup invalidates its review ID. Shared financial writes remain pending.
+Phone lookups use versioned HMACs. Expiry leaves the guest profile intact. Saving a guest or matching a number never grants access to history. A pending review is embedded in the expiring guest lookup. Both discovery opt-in and guest saves reconcile matches transactionally. Replacing the lookup invalidates its review ID.
 
-The integration check `node --test test/discovery.mjs` uses a local replica set named `cosmosTest` on loopback port 27843. Run it only on an isolated, disposable instance. It creates a new database per run, without loading `.env`.
+The integration command `node --test test/discovery.mjs test/direct.mjs` uses a local replica set named `cosmosTest` on loopback port 27843. Run it only on an isolated, disposable instance. It creates a new database per run, without loading `.env`.
+
+## Direct loans
+
+1. Use two synthetic members. Save B on A, then use **+** on A to lend ₹100 to B. Check the audience before saving. Refresh Friends on both accounts. A should see ₹100 to receive and B should see ₹100 to pay. Neither account needs to import a device transaction.
+2. Repeat offline using a cached target. Check that the entry remains pending after restart. Reconnect and retry sync. Each sync sends up to ten pending loans. Retrying a lost acknowledgement must leave one event.
+3. Record two loans for a private guest before matching. Select one during identity review, check the projected balance and confirm. Only that loan should appear on the other account. Repeat with another guest and skip history to keep all earlier loans private. Refresh if either balance changed during selection.
+4. Open member history to report an incoming entry, mute or block. Blocking stops new shared loans and keeps existing history. Mute stores a preference for future notifications. Reports are stored for later review.
+
+All routes below require member authentication under `/v1/friends`.
+
+| POST route | Input | Result |
+| --- | --- | --- |
+| `/loans` | operationId, targetId, kind (member or guest), direction (lent or owed), amountPaise, time in milliseconds | Event ID and revision. Reuse the operation ID only for the same request. |
+| `/sync` | cursors keyed by space ID | Available targets, visible space IDs and complete histories for changed spaces |
+| `/review` | For a link, include guestId, reviewId, decision, revision, sharedRevision and eventIds | Move only selected events into shared history atomically. An empty list keeps all history private. |
+| `/safety` | target, action (mute, unmute or report), eventId for reports | Store the member preference or report |
+
+The Room cache and pending queue are excluded from device ledger backups. Explicit sign-out clears both for that account. Sync before signing out.
 
 ## Android account pilot
 

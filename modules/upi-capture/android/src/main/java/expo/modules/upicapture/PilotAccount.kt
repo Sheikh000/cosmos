@@ -20,6 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 internal class PilotAccount(private val context: Context) {
   private val prefs = context.getSharedPreferences("pilot_session", Context.MODE_PRIVATE)
   private val alias = "cosmos.pilot.refresh.v1"
+  private val direct by lazy { DirectLedger(LedgerDatabase.get(context)) }
   private var memberId: String? = null
   private var access: String? = null
   private class Rejected(val status: Int) : Exception()
@@ -64,10 +65,11 @@ internal class PilotAccount(private val context: Context) {
     return String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
   }
 
-  private fun clear() {
+  private fun clear(discardPending: Boolean = false) {
+    prefs.getString("memberId", null)?.let { direct.clear(it, discardPending) }
     memberId = null
     access = null
-    check(prefs.edit().remove("session").commit())
+    check(prefs.edit().remove("session").remove("memberId").commit())
   }
 
   private fun request(path: String, body: JSONObject? = null, bearer: String? = null): JSONObject {
@@ -98,6 +100,7 @@ internal class PilotAccount(private val context: Context) {
   private fun profile(): Map<String, String> {
     val user = request("me", bearer = checkNotNull(access))
     memberId = user.getString("accountId")
+    prefs.edit().putString("memberId", memberId).apply()
     return mapOf("state" to "active", "accountId" to user.getString("accountId"),
       "displayName" to user.getString("displayName"), "role" to user.getString("role"))
   }
@@ -118,6 +121,39 @@ internal class PilotAccount(private val context: Context) {
       for (name in names) fields[name]?.let { put(name, it) }
     }
     fun uuid(name: String) = java.util.UUID.fromString(fields.getValue(name)).toString()
+    fun send(path: String, data: JSONObject?): JSONObject {
+      fun attempt(): JSONObject {
+        if (memberId != owner || access == null) throw Rejected(401)
+        return request("friends/" + path, data, access)
+      }
+      return try { attempt() } catch (e: Rejected) {
+        if (e.status != 401 || memberId != owner) throw e
+        restore()
+        attempt()
+      }
+    }
+    fun ok(result: JSONObject) = mapOf("state" to "ok", "payload" to result.toString())
+    if (owner != memberId) throw Rejected(401)
+    when (fields["operation"]) {
+      "cache" -> return ok(direct.read(owner))
+      "queue" -> {
+        direct.enqueue(owner, fields)
+        return ok(direct.read(owner))
+      }
+      "dismiss" -> {
+        direct.dismiss(owner, uuid("operationId"))
+        return ok(direct.read(owner))
+      }
+      "sync" -> {
+        direct.sync(owner) { path, payload ->
+          try { send(path, payload) } catch (e: Rejected) {
+            if (path == "loans" && e.status in listOf(400, 403, 404, 409)) throw DirectRejection()
+            throw e
+          }
+        }
+        return ok(direct.read(owner))
+      }
+    }
     val (path, data) = when (fields["operation"]) {
       "guests" -> ("guests" + if ("after" in fields) "?after=" + uuid("after") else "") to null
       "status" -> "discovery" to null
@@ -128,21 +164,15 @@ internal class PilotAccount(private val context: Context) {
       "verify" -> "verify" to body("challenge")
       "discovery" -> "discovery" to body("phone").put("enabled", fields.getValue("enabled").toBooleanStrict())
       "block", "unblock" -> fields.getValue("operation") to body("accountId")
-      "review" -> "review" to body("guestId", "reviewId", "decision")
+      "safety" -> "safety" to body("target", "action", "eventId")
+      "review" -> "review" to body("guestId", "reviewId", "decision").apply {
+        put("revision", fields["revision"]?.toLong() ?: 0L)
+        put("sharedRevision", fields["sharedRevision"]?.toLong() ?: 0L)
+        put("eventIds", org.json.JSONArray(fields["eventIds"] ?: "[]"))
+      }
       else -> return mapOf("state" to "invalid")
     }
-    fun send(): JSONObject {
-      if (memberId != owner || access == null) throw Rejected(401)
-      return request("friends/" + path, data, access)
-    }
-    val result = try {
-      send()
-    } catch (e: Rejected) {
-      if (e.status != 401 || memberId != owner) throw e
-      restore()
-      send()
-    }
-    return mapOf("state" to "ok", "payload" to result.toString())
+    return ok(send(path, data))
   }
 
   @Synchronized
@@ -155,7 +185,7 @@ internal class PilotAccount(private val context: Context) {
         "restore" -> return restore()
         "logout" -> {
           val refresh = runCatching { read() }.getOrNull()
-          clear()
+          clear(discardPending = true)
           val revoked = refresh != null && runCatching {
             request("logout", JSONObject().put("refreshToken", refresh))
           }.isSuccess
@@ -174,8 +204,9 @@ internal class PilotAccount(private val context: Context) {
               .put("displayName", fields.getValue("displayName")))
             return mapOf("state" to "activated")
           }
-          memberId = null
-          save(request("login", body))
+          val session = request("login", body)
+          clear()
+          save(session)
           return profile()
         }
         else -> return mapOf("state" to "invalid")
@@ -194,6 +225,10 @@ internal class PilotAccount(private val context: Context) {
       }
       return mapOf("state" to state)
     } catch (_: IOException) {
+      if (action == "restore" && prefs.contains("session")) {
+        memberId = prefs.getString("memberId", null)
+        memberId?.let { return mapOf("state" to "offline", "accountId" to it) }
+      }
       return mapOf("state" to "offline")
     } catch (_: Exception) {
       return mapOf("state" to "storage")

@@ -33,6 +33,12 @@ export async function prepare(db) {
   await db.collection('guestLookups').createIndex({ 'review.accountId': 1 }, { sparse: true });
   await db.collection('guestLookups').createIndex({ keyVersion: 1, lookup: 1 });
   await db.collection('guestLookups').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await db.collection('directSpaces').createIndex({ members: 1 });
+  await db.collection('directCommands').createIndex({ actor: 1, operationId: 1 }, { unique: true });
+  await db.collection('directEvents').createIndex({ spaceId: 1, time: -1 });
+  await db.collection('directReports').createIndex({ actor: 1, target: 1, eventId: 1 }, { unique: true });
+  await db.collection('directMutes').createIndex({ actor: 1, target: 1 }, { unique: true });
+  await db.collection('historyGrants').createIndex({ actor: 1, guestId: 1 });
   await db.collection('audit').createIndex({ actor: 1, at: -1 });
 }
 

@@ -19,6 +19,8 @@ import { equalShare, groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Welcome, needsWelcome, finishWelcome, useAccount, type Account } from './Account';
+import { DirectBalances, DirectLoanForm } from './DirectLoans';
+import { useDirect } from './directLedger';
 import { PilotSearch, PilotFriends } from './PilotFriends';
 import { Settings } from './Settings';
 import { DeletedList, MonthlyList, SmsReview } from './ReviewLists';
@@ -41,7 +43,7 @@ import { Backup } from './Backup';
 import { ThemeContext, useAppTheme } from './theme';
 import { Navigation, TopBar, type Tab } from './Navigation';
 
-type Sheet = 'summary' | 'split' | 'friend' | 'manual' | 'paste' | 'details' | 'person' | 'repayment' | 'categories' | 'types' | 'scan' | 'csv' | 'backup' | 'restore' | 'newGroup' | 'members' | 'groupExpense' | 'groupSettlement' | 'monthly' | 'deleted' | null;
+type Sheet = 'direct' | 'summary' | 'split' | 'friend' | 'manual' | 'paste' | 'details' | 'person' | 'repayment' | 'categories' | 'types' | 'scan' | 'csv' | 'backup' | 'restore' | 'newGroup' | 'members' | 'groupExpense' | 'groupSettlement' | 'monthly' | 'deleted' | null;
 
 const typeIcons: Record<Classification, IconName> = {
   expense: 'arrow-top-right',
@@ -144,6 +146,7 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
   const [manualFriend, setManualFriend] = useState(false);
   const [chosenFriendId, setChosenFriendId] = useState<string>();
   const [friendNickname, setFriendNickname] = useState('');
+  const direct = useDirect(account);
   const pilotId = account.result.state === 'active' ? account.result.accountId : '';
   const [friendName, setFriendName] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -865,6 +868,7 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
     }
     if (sheet === 'friend' && manualFriend && !friendName && !friendNickname) { setManualFriend(false); return; }
     if (sheet === 'friend') { leaveDraft(!!friendName.trim() || !!friendNickname.trim(), closeSheet); return; }
+    if (sheet === 'direct') { leaveDraft(!!amount, closeSheet); return; }
     if (sheet === 'manual' || sheet === 'paste') {
       confirmDiscard(() => {
         if (sheet === 'manual' && initialDraft.current.name && person) { Keyboard.dismiss(); setSheet('person'); }
@@ -954,11 +958,19 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
           }); }} />
       </TransactionSummary>
     );
+    if (sheet === 'direct') {
+      if (!direct.owner) return <Text style={styles.body}>Sign in again to access Cosmos loans.</Text>;
+      return <DirectLoanForm key={direct.owner} direct={direct} amount={amount} setAmount={setAmount}
+        direction={initialDraft.current.type === 'lent' ? 'lent' : 'owed'}
+        local={() => setSheet('manual')} saved={() => {
+          closeSheet(); setTab('Friends'); setGroupsOpen(false); showNotice('Loan saved. Check sync status in Friends.');
+        }} />;
+    }
     if (sheet === 'friend') {
       if (!manualFriend) return <>
         {!!pilotId && <PilotSearch key={pilotId} ownerId={pilotId} people={people}
           open={id => { setPersonId(id); setSheet('person'); }}
-          saved={() => { closeSheet(); showNotice('Saved to Cosmos friends.'); }} />}
+          saved={() => { closeSheet(); void direct.refresh(); showNotice('Saved to Cosmos friends.'); }} />}
         {!!pilotId && <Text style={styles.rowTitle}>On this phone only</Text>}
         <ContactButton primary={!pilotId} />
         {button('Create manually', () => setManualFriend(true), false, busy, 'account-plus-outline')}
@@ -1274,6 +1286,7 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
   const showBack = (sheet === 'friend' && manualFriend) || (sheet === 'categories' && !!categoryDraft) || ((sheet === 'types' || sheet === 'manual') && addingType) || sheet === 'split' || sheet === 'details' || sheet === 'repayment' ||
     (sheet === 'summary' && summaryFromPerson.current) || (sheet === 'manual' && !!initialDraft.current.name);
   const titles: Record<NonNullable<Sheet>, string> = {
+    direct: classifications[initialDraft.current.type],
     summary: 'Transaction details',
     split: reviewSplit ? 'Review shares' : 'Choose people',
     friend: 'Add friend',
@@ -1345,7 +1358,8 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
                 <Text style={[styles.buttonText, groupsOpen === !!i && styles.accent]}>{label}</Text>
               </Pressable>)}
             </View>
-            {!groupsOpen && !!pilotId && sheet !== 'friend' && <PilotFriends key={pilotId} ownerId={pilotId} />}
+            {!groupsOpen && !!direct.owner && <DirectBalances key={direct.owner} direct={direct} />}
+            {!groupsOpen && !!pilotId && sheet !== 'friend' && <PilotFriends key={pilotId} ownerId={pilotId} direct={direct} />}
             {groupsOpen ? <Groups groups={groups} create={() => setSheet('newGroup')} open={openGroup} /> :
               <People signedIn={!!pilotId} people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
                 groupTotals={groupTotals} showGroups={() => setGroupsOpen(true)}
@@ -1395,6 +1409,10 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
             setAdding(false);
             if (action === 'paste') openPaste();
             else if (action === 'split') openManual('expense', '', true);
+            else if (direct.owner && (action === 'lent' || action === 'owed')) revealForEdit(() => {
+              openManual(action);
+              setSheet('direct');
+            });
             else openManual(action);
           }}
           repay={friend => revealForEdit(() => {

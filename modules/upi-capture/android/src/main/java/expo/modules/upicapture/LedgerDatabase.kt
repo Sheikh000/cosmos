@@ -231,12 +231,13 @@ internal interface LedgerDao {
 
 @Database(
   entities = [Entry::class, Category::class, CategoryRule::class, SourceEvent::class, Pattern::class, TransactionType::class, Friend::class, PaymentMatch::class, ExpenseGroup::class, GroupEvent::class, ContactLink::class,
-    Recovery::class, MonthlyExpense::class, MonthlyPayment::class],
-  version = 12,
+    Recovery::class, MonthlyExpense::class, MonthlyPayment::class, DirectCache::class, PendingLoan::class],
+  version = 13,
   exportSchema = false,
 )
 internal abstract class LedgerDatabase : RoomDatabase() {
   abstract fun ledger(): LedgerDao
+  abstract fun direct(): DirectDao
 
   companion object {
     private val migrationTo2 = object : Migration(1, 2) {
@@ -388,6 +389,15 @@ internal abstract class LedgerDatabase : RoomDatabase() {
       }
     }
 
+    private val migrationTo13 = object : Migration(12, 13) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE direct_cache (owner TEXT NOT NULL PRIMARY KEY, payload TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE direct_outbox (operationId TEXT NOT NULL PRIMARY KEY,
+          owner TEXT NOT NULL, targetId TEXT NOT NULL, kind TEXT NOT NULL, direction TEXT NOT NULL,
+          amountPaise INTEGER NOT NULL, time INTEGER NOT NULL, rejected INTEGER NOT NULL)""")
+      }
+    }
+
     @Volatile private var instance: LedgerDatabase? = null
 
     fun get(context: Context): LedgerDatabase = instance ?: synchronized(this) {
@@ -397,7 +407,7 @@ internal abstract class LedgerDatabase : RoomDatabase() {
         override fun onOpen(db: SupportSQLiteDatabase) {
           finishBackupRestore(context.applicationContext, db)
         }
-      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10, migrationTo11, migrationTo12).build().also { instance = it }
+      }).addMigrations(migrationTo2, migrationTo3, migrationTo4, migrationTo5, migrationTo6, migrationTo7, migrationTo8, migrationTo9, migrationTo10, migrationTo11, migrationTo12, migrationTo13).build().also { instance = it }
     }
   }
 }
