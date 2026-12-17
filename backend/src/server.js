@@ -1,3 +1,4 @@
+import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { log, error } from 'node:console';
 import express from 'express';
@@ -45,6 +46,16 @@ app.get('/ready', async (_req, res) => {
     res.status(503).json({ status: 'unavailable' });
   }
 });
+
+app.use('/admin', (_req, res, next) => {
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  });
+  next();
+}, express.static(fileURLToPath(new URL('../admin/', import.meta.url)), { cacheControl: false }));
 
 app.use('/v1', auth(client.db(), secrets));
 app.use((err, _req, res, next) => {

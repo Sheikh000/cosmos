@@ -39,7 +39,8 @@ try {
     if (process.argv[2] !== 'invite') throw new Error();
     const phone = await input.question('Synthetic owner number (+91…): ');
     const passphrase = await secret('Owner passphrase: ');
-    const { accessToken } = await request('login', { phone, passphrase });
+    const loginCode = await secret('Owner authenticator code: ');
+    const { accessToken } = await request('admin/login', { phone, passphrase, code: loginCode });
     try {
       const member = await input.question('Second synthetic number (+91…): ');
       const code = await secret('Fresh owner authenticator code: ');
@@ -47,7 +48,7 @@ try {
       log('Private one-time token (expires in 24 hours):', result.inviteToken);
     } finally {
       try {
-        await request('logout', {}, accessToken);
+        await request('admin/logout', {}, accessToken);
       } catch {
         error('Could not confirm logout. The session may still be active.');
         process.exitCode = 1;

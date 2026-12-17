@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class UpiCaptureModule : Module() {
+  private val pilot by lazy { PilotAccount(context().applicationContext) }
   private val contacts by lazy { ContactLinks(context().applicationContext) }
   private lateinit var phonePicker: AppContextActivityResultLauncher<String, Uri?>
   private val backup by lazy { LedgerBackup(context().applicationContext) }
@@ -51,6 +52,12 @@ class UpiCaptureModule : Module() {
       backupWriter = registerForActivityResult(LocalDocument(create = true, backup = true))
       backupReader = registerForActivityResult(LocalDocument(create = false, backup = true))
       phonePicker = registerForActivityResult(PickPhone())
+    }
+
+    Function("needsWelcome") { pilot.needsWelcome() }
+    Function("finishWelcome") { pilot.finishWelcome() }
+    AsyncFunction("pilotAccount").Coroutine<Map<String, String>, String, Map<String, String>> { action, fields ->
+      withContext(Dispatchers.IO) { pilot.run(action, fields) }
     }
 
     AsyncFunction("pickContact").Coroutine<Map<String, String>?> {

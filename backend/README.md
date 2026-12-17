@@ -1,6 +1,6 @@
 # Cosmos pilot API
 
-Use Node.js 24.7+ for built-in Argon2id and a dedicated MongoDB Atlas database or local replica set with transaction support. Use synthetic identities only. No Android integration or phone ownership verification is enabled.
+Use Node.js 24.7+ for built-in Argon2id and a dedicated MongoDB Atlas database or local replica set with transaction support. Use synthetic identities only. The Android debug client supports pilot members. Phone ownership verification and automatic matching remain disabled.
 
 ## First run
 
@@ -12,6 +12,19 @@ Use Node.js 24.7+ for built-in Argon2id and a dedicated MongoDB Atlas database o
 
 The bootstrap command is privileged. Keep the terminal private. Never put credentials, tokens or phone numbers in URLs or logs.
 
+## Web administration
+
+After starting Express, open [Cosmos Admin](http://127.0.0.1:3000/admin/) on the development computer. The page uses local HTML, CSS and JavaScript served by Express. There is no separate frontend build or external asset host. Use a trusted loopback connection for this synthetic pilot and HTTPS for any hosted deployment.
+
+Sign in with the existing owner number, passphrase and a current authenticator code. The browser keeps its bearer token in memory only. Reloading requires sign-in again. Sign out before closing the page. The server expires each admin session after 15 minutes. Use a new authenticator code for every change, waiting for the next code after signing in.
+
+1. A member selects **Create account → Request access** in the Android debug app. A request contains the display name, a protected lookup and the final four digits. Pending requests expire after seven days. The response does not disclose whether the number is registered.
+2. Open **Requests** and check the applicant’s full number through a trusted private channel. **Approve** requires the matching full number. **Decline** removes the request. **Invite member** can issue or replace a token directly.
+3. Deliver the one-time token privately. It expires after 24 hours. The member chooses **Use an invitation**, sets a passphrase and signs in. The owner and each mobile member need different synthetic numbers.
+4. **Members** allows revoking sessions or suspending access. **Audit log** shows the latest 30 events. **Refresh** queries the API and database. The dashboard shows up to 100 pending requests and 100 members for this small pilot.
+
+Only the owner can use the admin endpoints. Existing mobile owner sessions cannot refresh or read member data. The admin interface exposes no financial records. Manual approval never enables phone matching.
+
 ## API
 
 Send JSON bodies up to 4 KiB. Use `Authorization: Bearer <accessToken>` for authenticated routes. Passphrases require at least 12 characters and at most 256 UTF-8 bytes. All phone inputs require +91 and ten digits beginning with 6–9.
@@ -20,24 +33,30 @@ Send JSON bodies up to 4 KiB. Use `Authorization: Bearer <accessToken>` for auth
 | --- | --- | --- |
 | GET /health | None | Process health |
 | GET /ready | None | Database ping, 503 if unavailable |
+| POST /v1/access-requests | phone, displayName | Generic acknowledgement |
 | POST /v1/activate | phone, inviteToken, displayName, passphrase | Account ID. Sign in separately |
-| POST /v1/login | phone, passphrase | Access and refresh tokens |
+| POST /v1/login | Member phone, passphrase | Access and refresh tokens |
 | POST /v1/refresh | refreshToken | Replaces both tokens atomically |
 | GET /v1/me | Bearer | Own account ID, role and display name |
-| POST /v1/logout | Bearer | Ends this session |
-| POST /v1/admin/invites | Owner bearer, phone, code | Member activation token and expiry |
-| POST /v1/admin/revoke | Owner bearer, accountId, code | Ends all sessions for a member |
-| POST /v1/admin/suspend | Owner bearer, accountId, code | Ends member sessions and blocks login |
+| POST /v1/logout | Bearer or refreshToken | Ends this session |
+| POST /v1/admin/login | Owner phone, passphrase, code | Short-lived admin bearer and expiry |
+| GET /v1/admin/overview | Admin bearer | Requests, members and audit history |
+| POST /v1/admin/logout | Admin bearer | Ends this admin session |
+| POST /v1/admin/approve | Admin bearer, requestId, phone, code | Private activation token and expiry |
+| POST /v1/admin/decline | Admin bearer, requestId, code | Removes the request |
+| POST /v1/admin/invites | Admin bearer, phone, code | Member activation token and expiry |
+| POST /v1/admin/revoke | Admin bearer, accountId, code | Ends all sessions for a member |
+| POST /v1/admin/suspend | Admin bearer, accountId, code | Ends member sessions and blocks login |
 
-Use a fresh authenticator code for each successful admin operation. Deliver invitation tokens privately after obtaining permission. An invite never verifies number ownership. Access expires after 15 minutes or at the session's absolute 30-day limit, whichever comes first. Refresh before access expires. Discard both old tokens after rotation.
+Use a fresh authenticator code for each successful admin operation. Deliver invitation tokens privately after obtaining permission. An invite never verifies number ownership. Member access expires after 15 minutes or at the session's absolute 30-day limit, whichever comes first. Refresh before access expires. Discard both old tokens after rotation.
 
 For Render use `backend` as service root, `npm ci`, `npm start`, `HOST=0.0.0.0`, the platform port and `/ready`. Set secrets through the host. The API currently limits by socket peer and account. Configure a trusted proxy boundary before deployment or clients behind the proxy will share an IP quota.
 
 Remaining [pilot work](../backend-plan.md) includes recovery, verified discovery, history grants, ledger authorization, hosting and log review, load checks and backup restoration.
 
-## Second synthetic account
+## Troubleshooting the pilot CLI
 
-Keep `npm start` running on loopback. In a second private terminal in `backend/`, run `npm run pilot:invite`. Enter the synthetic owner number and passphrase, a different synthetic number and a fresh authenticator code. The command displays the private one-time token and signs out. Run `npm run pilot:activate` with the second number and token, then choose a display name and separate passphrase. Keep the terminal output private.
+For troubleshooting only, `npm run pilot:invite` prompts for the owner credentials, a sign-in code, a different synthetic number and a new code for the invitation. `npm run pilot:activate` redeems the token for a member. Keep the terminal private.
 
 ## Friends pilot
 
@@ -51,3 +70,11 @@ All routes below require a bearer token. Use synthetic data only. Never include 
 | PATCH /v1/friends/guests/:guestId | alias or phone or both | Update alias, supply a number to start a new 90-day lookup, or send null to clear the number |
 
 Phone lookups use versioned HMACs. Expiry leaves the guest profile intact. No guest operation grants access to history. Verification, automatic matching, review and shared ledger writes remain pending.
+
+## Android account pilot
+
+Use synthetic data only. Start the API with `npm start` in this directory on port 3000. Run Metro from the repository root and forward both ports over USB with `adb reverse tcp:8081 tcp:8081` and `adb reverse tcp:3000 tcp:3000`. A native debug rebuild is required for the account module.
+
+New debug installations offer **Sign in**, **Create account** and **Continue offline**. Devices with an existing Cosmos database open Home. To join later, open **Settings → Pilot → Cosmos account**. Use a member identity. The owner signs in only on the web.
+
+The debug client connects only to loopback. Keep the USB tunnel connected to a trusted development computer. Release builds retain their offline manifest. The app checks saved sessions on startup and when returning to the foreground. A restart uses the encrypted refresh token to obtain a new token pair. Sign-out clears the local credential even if the API cannot confirm revocation. No account action imports or syncs ledger data.

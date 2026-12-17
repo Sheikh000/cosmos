@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cosmos · Pilot administration</title>
+  <link rel="icon" href="mark.png">
+  <link rel="stylesheet" href="admin.css">
+  <script type="module" src="admin.js"></script>
+</head>
+<body>
+  <header><div class="bar">
+    <div class="brand"><img src="mark.png" width="36" height="36" alt="">Cosmos <span>Admin</span></div>
+    <button id="logout" hidden>Sign out</button>
+  </div></header>
+  <main>
+    <p id="notice" role="status"></p>
+    <section id="entry">
+      <div class="intro">
+        <small>Private pilot</small>
+        <h1>Owner sign-in</h1>
+        <p>Review access requests and manage pilot accounts. Use your separate owner credentials.</p>
+      </div>
+      <form id="login" method="post">
+        <label>Owner mobile number<input name="phone" type="tel" placeholder="+91" autocomplete="username" required></label>
+        <label>Passphrase<input name="passphrase" type="password" autocomplete="current-password" required></label>
+        <label>Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 digits" required></label>
+        <button class="primary">Sign in</button>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="bar">
+        <div><small id="health">Checking service…</small><h1>Pilot access</h1></div>
+        <div class="actions"><button id="reload">Refresh</button><button class="primary" id="invite">Invite member</button></div>
+      </div>
+      <nav aria-label="Administration">
+        <button data-view="pending" aria-pressed="true">Requests</button>
+        <button data-view="members" aria-pressed="false">Members</button>
+        <button data-view="events" aria-pressed="false">Audit log</button>
+      </nav>
+      <div class="sheet"><h2 id="title"></h2><div id="rows"></div></div>
+      <p class="note">Only synthetic pilot accounts are supported. Administrative sessions expire after 15 minutes.</p>
+    </section>
+  </main>
+  <dialog id="action" aria-labelledby="actionTitle">
+    <form id="confirm" method="post">
+      <h2 id="actionTitle"></h2><p id="detail"></p>
+      <label id="phoneLabel">Confirm full mobile number<input name="phone" type="tel" placeholder="+91" autocomplete="off"></label>
+      <label>Fresh authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <p class="note">Use a code you haven’t used for sign-in or another change.</p>
+      <p id="problem" role="alert"></p>
+      <div class="actions"><button type="button" id="cancel">Cancel</button><button id="submit" class="primary">Confirm</button></div>
+    </form>
+  </dialog>
+  <dialog id="issued" aria-labelledby="issuedTitle">
+    <h2 id="issuedTitle">Invitation created</h2>
+    <p>Copy this one-time token now. Deliver it privately to the intended member. It expires in 24 hours.</p>
+    <label>Activation token<input id="token" readonly autocomplete="off"></label>
+    <div class="actions"><button id="close">Done</button><button class="primary" id="copy">Copy token</button></div>
+  </dialog>
+</body>
+</html>

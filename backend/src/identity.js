@@ -20,9 +20,10 @@ export async function prepare(db) {
       unique: true, partialFilterExpression: { role: 'owner' },
     });
   }
-  for (const name of ['invites', 'sessions', 'limits']) {
+  for (const name of ['invites', 'sessions', 'limits', 'adminSessions', 'accessRequests']) {
     await db.collection(name).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   }
+  await db.collection('accessRequests').createIndex({ keyVersion: 1, lookup: 1 }, { unique: true });
   await db.collection('sessions').createIndex({ access: 1 }, { unique: true });
   await db.collection('sessions').createIndex({ refresh: 1 }, { unique: true });
   await db.collection('sessions').createIndex({ accountId: 1 });

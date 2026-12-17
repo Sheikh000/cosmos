@@ -1,8 +1,9 @@
+import { administration } from './admin.js';
 import { friends } from './friends.js';
 import { createHmac } from 'node:crypto';
 import express from 'express';
-import { Failure, credential, digest, lookup, token, verifyCode } from './security.js';
-import { day, invite, redeem, transaction } from './identity.js';
+import { Failure, credential, digest, lookup, token } from './security.js';
+import { day, redeem, transaction } from './identity.js';
 
 function issue() {
   const accessToken = token();
@@ -48,7 +49,7 @@ export function auth(db, secrets) {
     if (typeof displayName !== 'string' || !displayName.trim() || displayName.length > 64) {
       throw new Failure(400);
     }
-    const filter = { _id: id, digest: digest(inviteToken), keyVersion: 1 };
+    const filter = { _id: id, digest: digest(inviteToken), keyVersion: 1, role: 'member' };
     const invites = db.collection('invites');
     if (!await invites.findOne({ ...filter, expiresAt: { $gt: new Date() } })) throw new Failure();
     const password = await credential(passphrase);
@@ -63,12 +64,12 @@ export function auth(db, secrets) {
     const account = await accounts.findOne({ lookup: id, keyVersion: 1 });
     // Unknown accounts incur the same password derivation cost.
     await credential(req.body.passphrase, account?.password);
-    if (account?.status !== 'active') throw new Failure();
+    if (account?.status !== 'active' || account.role !== 'member') throw new Failure();
     const pair = issue();
     await transaction(db, async session => {
       // Serialize login with owner suspension and revocation.
       const result = await accounts.updateOne({
-        _id: account._id, status: 'active', 'password.hash': account.password.hash,
+        _id: account._id, role: 'member', status: 'active', 'password.hash': account.password.hash,
       }, { $set: { lastLogin: new Date() } }, { session });
       if (!result.matchedCount) throw new Failure();
       await sessions.insertOne({
@@ -80,10 +81,14 @@ export function auth(db, secrets) {
 
   router.post('/refresh', async (req, res) => {
     const pair = issue();
-    const record = await sessions.findOneAndUpdate({
-      refresh: digest(req.body.refreshToken), expiresAt: { $gt: new Date() },
-    }, { $set: pair.stored });
-    if (!record) throw new Failure();
+    await transaction(db, async session => {
+      const record = await sessions.findOneAndUpdate({
+        refresh: digest(req.body.refreshToken), expiresAt: { $gt: new Date() },
+      }, { $set: pair.stored }, { session });
+      if (!record || !await accounts.findOne({
+        _id: record.accountId, status: 'active', role: 'member',
+      }, { session, projection: { _id: 1 } })) throw new Failure();
+    });
     res.json(pair.response);
   });
 
@@ -94,7 +99,7 @@ export function auth(db, secrets) {
       access: digest(bearer?.[1]), accessExpiresAt: { $gt: now }, expiresAt: { $gt: now },
     }, { session });
     if (!record) throw new Failure();
-    const user = await accounts.findOne({ _id: record.accountId, status: 'active' },
+    const user = await accounts.findOne({ _id: record.accountId, role: 'member', status: 'active' },
       { session, projection: { displayName: 1, role: 1 } });
     if (!user) throw new Failure();
     return { user, record };
@@ -106,45 +111,17 @@ export function auth(db, secrets) {
   });
 
   router.post('/logout', async (req, res) => {
-    const { record } = await authenticate(req);
-    await sessions.deleteOne({ _id: record._id });
+    if (req.body.refreshToken !== undefined) {
+      // A device may need to revoke its session after the access token expires.
+      await sessions.deleteOne({ refresh: digest(req.body.refreshToken) });
+    } else {
+      const { record } = await authenticate(req);
+      await sessions.deleteOne({ _id: record._id });
+    }
     res.sendStatus(204);
   });
 
-  function admin(action) {
-    return async (req, res) => {
-      const { user } = await authenticate(req);
-      if (user.role !== 'owner') throw new Failure(403);
-      await limit('admin', user._id, 5);
-      const step = verifyCode(secrets.totp, req.body.code);
-      const result = await transaction(db, async session => {
-        const current = await authenticate(req, session);
-        const consumed = await accounts.updateOne({
-          _id: current.user._id, role: 'owner', lastStep: { $lt: step },
-        }, { $set: { lastStep: step } }, { session });
-        if (!consumed.matchedCount) throw new Failure(403);
-        return action(req.body, session, user._id);
-      });
-      res.json(result);
-    };
-  }
-
-  router.post('/admin/invites', admin((body, session, actor) =>
-    invite(db, session, lookup(secrets.phone, body.phone), 'member', actor)));
-
-  for (const action of ['suspend', 'revoke']) {
-    router.post('/admin/' + action, admin(async ({ accountId }, session, actor) => {
-      if (typeof accountId !== 'string') throw new Failure(400);
-      const target = { _id: accountId, role: 'member' };
-      const changes = { lastRevocation: new Date() };
-      if (action === 'suspend') changes.status = 'suspended';
-      const result = await accounts.updateOne(target, { $set: changes }, { session });
-      if (!result.matchedCount) throw new Failure(404);
-      await sessions.deleteMany({ accountId }, { session });
-      await db.collection('audit').insertOne({ actor, action, accountId, at: new Date() }, { session });
-      return { success: true };
-    }));
-  }
+  router.use(administration(db, secrets, limit));
   router.use('/friends', friends(db, secrets, authenticate, limit));
   return router;
 }

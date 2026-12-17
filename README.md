@@ -1,6 +1,10 @@
 # Cosmos
 
-Cosmos is an Android-only UPI expense ledger. All parsing, rules, and records are stored and processed on the device. The two build modes use separate Android package IDs and separate databases.
+Cosmos is an Android-only UPI expense ledger. SMS parsing, rules and ledger records stay on the device. The two build modes use separate Android package IDs and separate databases.
+
+## Optional debug pilot
+
+A fresh debug install offers **Sign in**, **Create account** and **Continue offline**. Existing ledgers open Home. Use **Settings → Pilot → Cosmos account** to join later. Only member accounts can sign in on Android. The owner manages pilot requests in a [separate web dashboard](backend/README.md#web-administration). Use synthetic details only. Release builds remain offline.
 
 ## Home and adding payments
 

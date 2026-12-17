@@ -1,3 +1,4 @@
+import { AccountPanel, type Account } from './Account';
 import { useState, type ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { version } from '../package.json';
@@ -9,6 +10,8 @@ import { keyOf } from './spending';
 import { useTheme } from './theme';
 
 interface Props {
+  account: Account;
+  onAccountSubmit: () => void;
   coverage: Coverage;
   data: Snapshot;
   busy: boolean;
@@ -79,7 +82,7 @@ function RuleList({ data, busy, onRule }: Pick<Props, 'data' | 'busy' | 'onRule'
   </>;
 }
 
-export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSmsPermissions, onScan, onPattern, onRule,
+export function Settings({ account, onAccountSubmit, coverage, data, busy, month, onMonth, onCapture, onSmsPermissions, onScan, onPattern, onRule,
   onCategories, onMonthly, onDeleted, onTypes, onBackup, onExport, onImport }: Props) {
   const { styles, colors, choice, selectTheme } = useTheme();
   const [expanded, setExpanded] = useState('');
@@ -119,6 +122,7 @@ export function Settings({ coverage, data, busy, month, onMonth, onCapture, onSm
   }
 
   return <>
+    {__DEV__ && group('Pilot', row('account-circle-outline', 'Cosmos account', account.label, <AccountPanel account={account} onSubmit={onAccountSubmit} />))}
     {group('Appearance', row('theme-light-dark', 'Theme', themes[choice],
       <View accessibilityRole="radiogroup" style={styles.wrap}>
         {(Object.keys(themes) as ThemeChoice[]).map(mode => <Pressable key={mode} accessibilityRole="radio"

@@ -33,7 +33,7 @@ try {
       const filter = { _id: id, digest: digest(result.inviteToken), keyVersion: 1, role: 'owner' };
       await redeem(db, session, filter, password, displayName, step);
     });
-    log('Owner activated. Sign in with the synthetic number and passphrase.');
+    log('Owner activated. Open /admin/ and sign in with a fresh authenticator code.');
   }
 } catch {
   error('Owner setup failed. Check the terminal, number, name, passphrase, authenticator code and database access.');

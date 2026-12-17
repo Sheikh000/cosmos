@@ -1,0 +1,44 @@
+:root { font: 16px/1.5 system-ui,sans-serif; color: #15231f; background:#f3f6f5; --green:#006451; --line:#d9e4df; --muted:#51645e; }
+* { box-sizing:border-box }
+[hidden],p:empty { display:none!important }
+body,h1,h2,p { margin:0 }
+button,input { font:inherit; color:inherit; background:white; padding:10px 16px; border:1px solid #b9cec5; border-radius:10px; min-height:46px }
+button { font-weight:600; font-size:.91rem; cursor:pointer }
+button:hover { background:#e5f3ed }
+button:disabled { opacity:.55; cursor:wait }
+:focus-visible { outline:3px solid #31977f; outline-offset:3px }
+.primary { color:white; background:var(--green); border-color:var(--green) }
+.primary:hover { background:#004639 }
+.danger,#problem,[role=status] { color:#9c392e }
+header { background:white; border-bottom:1px solid var(--line) }
+main,header>.bar { width:min(1060px,92%); margin:auto }
+header>.bar { min-height:76px }
+.bar,.actions,.brand,nav,.row { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+.bar,.row { justify-content:space-between }
+.brand { font-weight:750; font-size:1.32rem; letter-spacing:-.04em }
+.brand span { border-left:1px solid var(--line); padding-left:12px; color:var(--muted); font-weight:500; font-size:.94rem; letter-spacing:0 }
+main { padding:clamp(32px,6vw,80px) 0 }
+#entry,.sheet,dialog { background:white; border:1px solid var(--line); border-radius:22px; padding:clamp(22px,4vw,40px); box-shadow:0 10px 32px #143d3308 }
+#entry,dialog { width:min(100%,460px); margin:auto }
+dialog { color:inherit; width:min(92%,460px) }
+dialog::backdrop { background:#092d2466 }
+h1 { font-size:clamp(1.9rem,4vw,2.55rem); letter-spacing:-.045em; line-height:1.2; margin:8px 0 12px }
+h2 { font-size:1.25rem; letter-spacing:-.025em }
+small { color:var(--green); font-size:.8rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase }
+p,.meta { color:var(--muted); overflow-wrap:anywhere }
+form,label { display:grid; gap:18px }
+label { font-size:.9rem; font-weight:600; gap:6px }
+input { width:100%; min-width:0; font-weight:400; font-size:1rem }
+#login,dialog>.actions,dialog>label { margin-top:24px }
+#notice { padding:14px 20px; background:#fff3ee; border-radius:12px; margin-bottom:20px }
+nav { margin:28px 0 16px; gap:4px }
+nav button { border:0; background:transparent; color:var(--muted) }
+nav [aria-pressed=true] { background:#d9efe6; color:var(--green) }
+.sheet { padding-block:24px }
+.sheet h2 { padding-bottom:18px }
+.row { border-top:1px solid var(--line); padding:18px 0; overflow-wrap:anywhere }
+.row>div:first-child { min-width:0 }
+.meta,.note { font-size:.87rem }
+.note { margin-top:14px }
+#token { font-family:monospace }
+@media(max-width:540px){ .row .actions { width:100% } nav button { padding-inline:10px } }

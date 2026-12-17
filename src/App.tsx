@@ -18,6 +18,7 @@ import { GroupPayment, GroupMembers } from './GroupForms';
 import { equalShare, groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
+import { Welcome, needsWelcome, finishWelcome, useAccount, type Account } from './Account';
 import { Settings } from './Settings';
 import { DeletedList, MonthlyList, SmsReview } from './ReviewLists';
 import { ContactButton, ContactContext, useContacts } from './ContactActions';
@@ -69,6 +70,22 @@ function leaveDraft(changed: boolean, leave: () => void) {
 
 export default function App() {
   const theme = useAppTheme();
+  const [welcome, setWelcome] = useState(needsWelcome);
+  const account = useAccount();
+  if (welcome) return (
+    <ThemeContext.Provider value={theme}>
+      <SafeAreaProvider>
+        <SafeAreaView style={theme.styles.root}>
+          <StatusBar barStyle={theme.night ? 'light-content' : 'dark-content'} />
+          <Welcome account={account} finish={() => { finishWelcome(); setWelcome(false); }} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </ThemeContext.Provider>
+  );
+  return <LedgerApp theme={theme} account={account} />;
+}
+
+function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; account: Account }) {
   const { night, colors, styles, reduceMotion, screenReader, money: formatMoney, hidden } = theme;
   const [adding, setAdding] = useState(false);
   const [splitBill, setSplitBill] = useState(false);
@@ -154,6 +171,7 @@ export default function App() {
   const [typeBase, setTypeBase] = useState<Classification>('owed');
   const [extraFields, setExtraFields] = useState(false);
   const [addingType, setAddingType] = useState(false);
+  const pageScroll = useRef<ScrollView>(null);
   const formScroll = useRef<ScrollView>(null);
   const formOffset = useRef(0);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1288,10 +1306,21 @@ export default function App() {
           <Activity data={data} month={month} onMonth={setMonth} filters={activityFilters} onChange={setActivityFilters}
             loading={loadedMonth !== month} error={error} retry={() => { void refresh(); }} onOpen={openSummary} />
         ) : (
-        <ScrollView key={tab} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        <ScrollView key={tab} ref={pageScroll} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {tab === 'Insights' && <MonthPicker month={month} onChange={setMonth} />}
           {loadedMonth !== month && tab !== 'Settings' && tab !== 'Friends' ? (error ? button('Retry', () => { void refresh(); }) : <ActivityIndicator color={colors.accent} accessibilityLabel="Loading transactions" />) : <>
+          {tab === 'Home' && __DEV__ && ['offline', 'expired', 'storage'].includes(account.result.state) && (
+            <Pressable accessibilityRole="button" style={styles.button} onPress={() => {
+              if (account.result.state === 'offline') void account.run('restore');
+              else { previousTab.current = 'Home'; setTab('Settings'); }
+            }}>
+              <Text style={styles.buttonText}>{account.result.state === 'offline'
+                ? 'Account offline · Retry connection'
+                : account.result.state === 'expired' ? 'Session expired · Sign in from Settings'
+                : 'Check your account in Settings'}</Text>
+            </Pressable>
+          )}
           {tab === 'Home' && (
             <Home key={month} month={month} entries={entries} people={people} receive={lentBalance + groupTotals.receive} pay={owedBalance + groupTotals.pay}
               reviews={reviewCount} onMonth={setMonth} onPeople={() => { setGroupId(''); setGroupsOpen(!lentBalance && !owedBalance && !!groups.length); setTab('Friends'); }} onInsights={() => setTab('Insights')}
@@ -1321,7 +1350,8 @@ export default function App() {
             openPerson={id => { setPersonId(id); setSheet('person'); }} />}
           </>}
           {tab === 'Settings' && (
-            <Settings data={data} coverage={coverage} busy={busy} month={month} onMonth={setMonth}
+            <Settings account={account} onAccountSubmit={() => pageScroll.current?.scrollTo({ y: 0, animated: false })}
+              data={data} coverage={coverage} busy={busy} month={month} onMonth={setMonth}
               onMonthly={() => setSheet('monthly')} onDeleted={() => setSheet('deleted')}
               onSmsPermissions={() => { void run(() => Linking.openSettings()); }}
               onCapture={enabled => { void run(async () => {
