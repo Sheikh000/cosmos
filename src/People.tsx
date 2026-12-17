@@ -92,7 +92,8 @@ function FriendFilters({ options, settled, close, apply }: {
   </Modal>;
 }
 
-export function People({ people, groups, receive, pay, open, add, record, groupTotals, showGroups }: {
+export function People({ signedIn, people, groups, receive, pay, open, add, record, groupTotals, showGroups }: {
+  signedIn: boolean;
   groups: ExpenseGroup[];
   groupTotals: { receive: number; pay: number }; showGroups: () => void;
   people: PersonBalance[]; receive: number; pay: number;
@@ -133,7 +134,7 @@ export function People({ people, groups, receive, pay, open, add, record, groupT
             <Text style={[styles.rowTitle, { color: net < 0 ? colors.warning : colors.accent }]}>{summary}</Text>
           </View>
           <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={20} color={colors.muted} />
-        </Pressable> : <Text style={styles.heading}>Friends</Text>}
+        </Pressable> : <Text style={styles.heading}>{signedIn ? 'On this phone' : 'Friends'}</Text>}
         <Pressable accessibilityRole="button" onPress={add} style={[styles.iconButton, styles.iconLabel]}>
           <Icon name="account-plus-outline" color={colors.accent} size={20} />
           <Text style={[styles.buttonText, styles.accent]}>Add friend</Text>
@@ -159,8 +160,8 @@ export function People({ people, groups, receive, pay, open, add, record, groupT
       </>}
     </View>
     {people.length === 0 ? <View style={styles.emptyState}>
-      <Text style={styles.rowTitle}>No friends yet</Text>
-      <Text style={styles.body}>Add a friend or record your first loan.</Text>
+      <Text style={styles.rowTitle}>{signedIn ? 'No local friends yet' : 'No friends yet'}</Text>
+      <Text style={styles.body}>{signedIn ? 'Cosmos profiles stay separate from your private ledger.' : 'Add a friend or record your first loan.'}</Text>
       <MoneyActions record={record} />
     </View> : <>
       <View style={[local.search, { backgroundColor: colors.surface }]}>

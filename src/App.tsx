@@ -19,6 +19,7 @@ import { equalShare, groupBalance } from './groupMath';
 import { AddMenu } from './AddMenu';
 import { Transition } from './Transition';
 import { Welcome, needsWelcome, finishWelcome, useAccount, type Account } from './Account';
+import { PilotSearch, PilotFriends } from './PilotFriends';
 import { Settings } from './Settings';
 import { DeletedList, MonthlyList, SmsReview } from './ReviewLists';
 import { ContactButton, ContactContext, useContacts } from './ContactActions';
@@ -143,6 +144,7 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
   const [manualFriend, setManualFriend] = useState(false);
   const [chosenFriendId, setChosenFriendId] = useState<string>();
   const [friendNickname, setFriendNickname] = useState('');
+  const pilotId = account.result.state === 'active' ? account.result.accountId : '';
   const [friendName, setFriendName] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [equalSplit, setEqualSplit] = useState(true);
@@ -954,7 +956,11 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
     );
     if (sheet === 'friend') {
       if (!manualFriend) return <>
-        <ContactButton primary />
+        {!!pilotId && <PilotSearch key={pilotId} ownerId={pilotId} people={people}
+          open={id => { setPersonId(id); setSheet('person'); }}
+          saved={() => { closeSheet(); showNotice('Saved to Cosmos friends.'); }} />}
+        {!!pilotId && <Text style={styles.rowTitle}>On this phone only</Text>}
+        <ContactButton primary={!pilotId} />
         {button('Create manually', () => setManualFriend(true), false, busy, 'account-plus-outline')}
         <Text style={styles.small}>Choose a saved phone number or enter a name for someone outside your contacts.</Text>
       </>;
@@ -1339,8 +1345,9 @@ function LedgerApp({ theme, account }: { theme: ReturnType<typeof useAppTheme>; 
                 <Text style={[styles.buttonText, groupsOpen === !!i && styles.accent]}>{label}</Text>
               </Pressable>)}
             </View>
+            {!groupsOpen && !!pilotId && sheet !== 'friend' && <PilotFriends key={pilotId} ownerId={pilotId} />}
             {groupsOpen ? <Groups groups={groups} create={() => setSheet('newGroup')} open={openGroup} /> :
-              <People people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
+              <People signedIn={!!pilotId} people={people} groups={groups} receive={lentBalance} pay={owedBalance} record={openManual}
                 groupTotals={groupTotals} showGroups={() => setGroupsOpen(true)}
                 open={id => { setPersonId(id); setSheet('person'); }}
                 add={() => { setManualFriend(false); setFriendName(''); setFriendNickname(''); setSheet('friend'); }} />}

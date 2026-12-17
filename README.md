@@ -6,6 +6,8 @@ Cosmos is an Android-only UPI expense ledger. SMS parsing, rules and ledger reco
 
 A fresh debug install offers **Sign in**, **Create account** and **Continue offline**. Existing ledgers open Home. Use **Settings → Pilot → Cosmos account** to join later. Only member accounts can sign in on Android. The owner manages pilot requests in a [separate web dashboard](backend/README.md#web-administration). Use synthetic details only. Release builds remain offline.
 
+Signed-in debug users can save private pilot identities in **Friends → Add friend** and manage discovery or review matches under **Cosmos friends**. See the [synthetic pilot walkthrough](backend/README.md#friends-pilot). This does not link or share local transactions.
+
 ## Home and adding payments
 
 Swipe horizontally on the spending card or use the month arrows. Tap the spending total for Insights. **Set monthly budget** saves a limit for just the selected month. The progress bar uses personal spending, including your portion of shared bills. Tap the budget again to edit or remove it.

@@ -3,7 +3,7 @@ const byId = id => document.getElementById(id);
 const tabs = document.querySelectorAll('[data-view]');
 const titles = { pending: 'Pending requests', members: 'Pilot members', events: 'Recent actions' };
 const empty = { pending: 'No requests waiting for review.', members: 'No members have activated yet.', events: 'No actions recorded yet.' };
-const verbs = { invites: 'Invite member', decline: 'Decline', approve: 'Approve', revoke: 'Revoke sessions', suspend: 'Suspend' };
+const verbs = { challenge: 'Issue challenge', invites: 'Invite member', decline: 'Decline', approve: 'Approve', revoke: 'Revoke sessions', suspend: 'Suspend' };
 const date = value => new Date(value).toLocaleString();
 let access = '';
 let timeout;
@@ -60,12 +60,13 @@ function choose(action, row) {
   selection = { action, row };
   const form = byId('confirm');
   form.reset();
-  const phone = ['invites', 'approve'].includes(action);
+  const phone = ['invites', 'approve', 'challenge'].includes(action);
   form.elements.phone.required = phone;
   form.elements.phone.disabled = byId('phoneLabel').hidden = !phone;
   byId('problem').textContent = '';
   byId('actionTitle').textContent = byId('submit').textContent = verbs[action];
   const details = {
+    challenge: 'Confirm the enrolled number. Send this separate challenge only through a channel controlled by that number. Use synthetic pilot identities only.',
     invites: 'An existing invitation for this number will be replaced.',
     approve: 'Confirm the number privately before issuing a one-time token.',
     decline: 'This removes the pending request.',
@@ -103,6 +104,7 @@ function render() {
       } else {
         info.append(element('div', row.status + ' · ' + row._id, 'meta'));
         if (row.status === 'active') {
+          if (!row.verified) add('challenge');
           add('revoke'); add('suspend', 'danger');
         }
       }
@@ -159,8 +161,12 @@ byId('confirm').onsubmit = async event => {
   try {
     const result = await api(action, body);
     byId('action').close();
-    if (result.inviteToken) {
-      byId('token').value = result.inviteToken;
+    if (result.inviteToken || result.challenge) {
+      byId('issuedTitle').textContent = result.challenge ? 'Verification challenge' : 'Invitation created';
+      byId('delivery').textContent = result.challenge
+        ? 'Send this only to the enrolled number through an independent channel. It expires in 10 minutes. Never send it back through the access request.'
+        : 'Copy this one-time token now. Deliver it privately to the intended member. It expires in 24 hours.';
+      byId('token').value = result.challenge || result.inviteToken;
       byId('copy').textContent = 'Copy token';
       byId('issued').showModal();
     }

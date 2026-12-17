@@ -1,6 +1,6 @@
 # Cosmos pilot API
 
-Use Node.js 24.7+ for built-in Argon2id and a dedicated MongoDB Atlas database or local replica set with transaction support. Use synthetic identities only. The Android debug client supports pilot members. Phone ownership verification and automatic matching remain disabled.
+Use Node.js 24.7+ for built-in Argon2id and a dedicated MongoDB Atlas database or local replica set with transaction support. Use synthetic identities only. The Android debug client supports pilot members. The synthetic pilot uses a manually delivered verification challenge. Production SMS verification is still pending.
 
 ## First run
 
@@ -45,6 +45,7 @@ Send JSON bodies up to 4 KiB. Use `Authorization: Bearer <accessToken>` for auth
 | POST /v1/admin/approve | Admin bearer, requestId, phone, code | Private activation token and expiry |
 | POST /v1/admin/decline | Admin bearer, requestId, code | Removes the request |
 | POST /v1/admin/invites | Admin bearer, phone, code | Member activation token and expiry |
+| POST /v1/admin/challenge | Admin bearer, accountId, phone, code | A separate 10-minute challenge for an unverified member |
 | POST /v1/admin/revoke | Admin bearer, accountId, code | Ends all sessions for a member |
 | POST /v1/admin/suspend | Admin bearer, accountId, code | Ends member sessions and blocks login |
 
@@ -52,7 +53,7 @@ Use a fresh authenticator code for each successful admin operation. Deliver invi
 
 For Render use `backend` as service root, `npm ci`, `npm start`, `HOST=0.0.0.0`, the platform port and `/ready`. Set secrets through the host. The API currently limits by socket peer and account. Configure a trusted proxy boundary before deployment or clients behind the proxy will share an IP quota.
 
-Remaining [pilot work](../backend-plan.md) includes recovery, verified discovery, history grants, ledger authorization, hosting and log review, load checks and backup restoration.
+Remaining [pilot work](../backend-plan.md) includes recovery, production number verification, history grants, ledger authorization, hosting and log review, load checks and backup restoration.
 
 ## Troubleshooting the pilot CLI
 
@@ -60,16 +61,30 @@ For troubleshooting only, `npm run pilot:invite` prompts for the owner credentia
 
 ## Friends pilot
 
-All routes below require a bearer token. Use synthetic data only. Never include bank details or contact information in an alias.
+Use two synthetic member accounts, A and B. Keep the owner signed in separately on the web. Never use real contacts or bank details. A manual challenge can only establish number ownership if the delivery channel is independently controlled by the enrolled number. There is no SMS sender. For synthetic testing, simulate delivery privately.
+
+1. In A’s **Friends → Add friend**, type B’s synthetic number and tap **Check number on Cosmos**. Before B opts in, expect no match. Supply an alias and save a private guest. A name alone also works. Contact selection and typing stay local until an explicit lookup or save.
+2. In the browser open **Members → Issue challenge** for B. Confirm the enrolled number and enter a fresh admin authenticator code. Pass the challenge through the independent channel. Issuing another replaces it.
+3. In B’s **Friends → Cosmos friends → Discovery off**, redeem the challenge. Discovery remains off. Re-enter the verified number and choose **Enable discovery**. B never sees the guest or who saved it.
+4. Return to **Cosmos friends** on A and refresh. Review the suggested identity, defer, link for future use or remove the lookup with **Wrong person**. Verify that corrections invalidate stale reviews and blocking hides both parties from discovery. Linked profiles stay separate from device ledger records.
+
+Member endpoints require a bearer token.
 
 | Method and path | Input | Result |
 | --- | --- | --- |
+| GET /v1/friends/discovery | None | Own verification, discovery and blocked IDs |
+| POST /v1/friends/verify | challenge | Redeem once against the current account |
+| POST /v1/friends/discovery | enabled, phone when enabling | Consent or withdrawal |
+| POST /v1/friends/review | guestId, reviewId, decision | Link identity with `link` or clear lookup with `wrong` |
+| POST /v1/friends/block or /unblock | accountId | Change discovery restrictions |
 | POST /v1/friends/lookup | phone | Eligible verified account or a null match. No saved lookup |
-| POST /v1/friends/guests | alias, optional phone | New private guest ID even for repeated names or numbers |
+| POST /v1/friends/guests | alias, optional phone | Separate private guest. Include accountId and revision from a lookup to save a verified member instead |
 | GET /v1/friends/guests | Optional after query parameter from previous next value | Up to 50 own guests with lookup expiry |
 | PATCH /v1/friends/guests/:guestId | alias or phone or both | Update alias, supply a number to start a new 90-day lookup, or send null to clear the number |
 
-Phone lookups use versioned HMACs. Expiry leaves the guest profile intact. No guest operation grants access to history. Verification, automatic matching, review and shared ledger writes remain pending.
+Phone lookups use versioned HMACs. Expiry leaves the guest profile intact. No guest operation grants access to history. A pending review is embedded in the expiring guest lookup. Both discovery opt-in and guest saves reconcile matches transactionally. Replacing the lookup invalidates its review ID. Shared financial writes remain pending.
+
+The integration check `node --test test/discovery.mjs` uses a local replica set named `cosmosTest` on loopback port 27843. Run it only on an isolated, disposable instance. It creates a new database per run, without loading `.env`.
 
 ## Android account pilot
 

@@ -20,14 +20,17 @@ export async function prepare(db) {
       unique: true, partialFilterExpression: { role: 'owner' },
     });
   }
-  for (const name of ['invites', 'sessions', 'limits', 'adminSessions', 'accessRequests']) {
+  for (const name of ['invites', 'sessions', 'limits', 'adminSessions', 'accessRequests', 'phoneChallenges']) {
     await db.collection(name).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   }
   await db.collection('accessRequests').createIndex({ keyVersion: 1, lookup: 1 }, { unique: true });
   await db.collection('sessions').createIndex({ access: 1 }, { unique: true });
   await db.collection('sessions').createIndex({ refresh: 1 }, { unique: true });
   await db.collection('sessions').createIndex({ accountId: 1 });
+  await db.collection('blocks').createIndex({ actor: 1, target: 1 }, { unique: true });
   await db.collection('guestSlots').createIndex({ ownerId: 1, _id: 1 });
+  await db.collection('guestSlots').createIndex({ ownerId: 1, accountId: 1 });
+  await db.collection('guestLookups').createIndex({ 'review.accountId': 1 }, { sparse: true });
   await db.collection('guestLookups').createIndex({ keyVersion: 1, lookup: 1 });
   await db.collection('guestLookups').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await db.collection('audit').createIndex({ actor: 1, at: -1 });

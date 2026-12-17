@@ -83,7 +83,7 @@ export function administration(db, secrets, limit) {
       projection: { displayName: 1, suffix: 1, createdAt: 1 },
     }).sort({ createdAt: 1 }).limit(100).toArray();
     const members = await accounts.find({ role: 'member' }, {
-      projection: { displayName: 1, status: 1, createdAt: 1 },
+      projection: { displayName: 1, status: 1, verified: 1, createdAt: 1 },
     }).sort({ createdAt: -1 }).limit(100).toArray();
     const events = await audit.find({}, {
       projection: { _id: 0, action: 1, at: 1, actor: 1, accountId: 1, requestId: 1, inviteId: 1 },
@@ -125,6 +125,22 @@ export function administration(db, secrets, limit) {
     }));
   }
 
+  router.post('/admin/challenge', change(async ({ accountId, phone }, session, actor) => {
+    if (typeof accountId !== 'string') throw new Failure(400);
+    const id = lookup(secrets.phone, phone);
+    const member = await accounts.findOne({
+      _id: accountId, role: 'member', status: 'active', verified: false, lookup: id, keyVersion: 1,
+    }, { session, projection: { _id: 1 } });
+    if (!member) throw new Failure(400);
+    const challenge = token();
+    const expiresAt = new Date(Date.now() + 10 * 60000);
+    await db.collection('phoneChallenges').replaceOne({ _id: accountId }, {
+      _id: accountId, lookup: id, keyVersion: 1, digest: digest(challenge), expiresAt,
+    }, { upsert: true, session });
+    await audit.insertOne({ actor, action: 'issue-challenge', accountId, at: new Date() }, { session });
+    return { challenge, expiresAt };
+  }));
+
   for (const action of ['suspend', 'revoke']) {
     router.post('/admin/' + action, change(async ({ accountId }, session, actor) => {
       if (typeof accountId !== 'string') throw new Failure(400);
@@ -133,6 +149,11 @@ export function administration(db, secrets, limit) {
       const result = await accounts.updateOne({ _id: accountId, role: 'member' },
         { $set: changes }, { session });
       if (!result.matchedCount) throw new Failure(404);
+      if (action === 'suspend') {
+        await db.collection('guestLookups').updateMany({ 'review.accountId': accountId },
+          { $unset: { review: '' } }, { session });
+        await db.collection('phoneChallenges').deleteOne({ _id: accountId }, { session });
+      }
       await db.collection('sessions').deleteMany({ accountId }, { session });
       await audit.insertOne({ actor, action, accountId, at: new Date() }, { session });
       return { success: true };
